@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Architecture
+
+- Protect signed-in routes under `src/routes/_authenticated/` with `ssr: false` redirecting to `/sign-in`, because browser sessions live in local storage and server-side checks loop on reload.
+- Provision `public.profiles` rows via the `auth.users` insert trigger with per-user RLS policies so each new user gets an isolated profile row automatically.

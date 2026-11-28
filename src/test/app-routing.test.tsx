@@ -14,4 +14,11 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("matches /sign-in and /profiles routes", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+
+    expect(router.matchRoutes("/sign-in").at(-1)?.routeId).toBe("/sign-in");
+    expect(router.matchRoutes("/profiles").at(-1)?.routeId).toBe("/_authenticated/profiles");
+  });
 });
