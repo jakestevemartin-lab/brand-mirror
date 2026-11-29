@@ -1,0 +1,147 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- scraped and model JSON is untyped */
+// Apify runs, server only. Runs are started async and polled, so no request waits minutes.
+import { UserFacingError } from "./ai.server";
+
+export type ScrapePlatform = "instagram" | "linkedin" | "youtube" | "instagram_peers";
+
+const ACTORS: Record<ScrapePlatform, string> = {
+  instagram: "apify~instagram-profile-scraper",
+  instagram_peers: "apify~instagram-profile-scraper",
+  linkedin: "harvestapi~linkedin-profile-posts",
+  youtube: "streamers~youtube-scraper",
+};
+
+function token() {
+  const t = process.env["APIFY_TOKEN"];
+  if (!t)
+    throw new UserFacingError(
+      "The profile reader is not set up yet. Add APIFY_TOKEN in Lovable Cloud.",
+    );
+  return t;
+}
+
+export function cleanInstagram(handle: string) {
+  return handle
+    .trim()
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+    .replace(/^@/, "")
+    .split(/[/?#]/)[0]!
+    .toLowerCase();
+}
+
+export function cleanUrl(value: string, host: "linkedin" | "youtube") {
+  let v = value.trim();
+  if (!v) return v;
+  if (host === "youtube" && v.startsWith("@")) v = `https://www.youtube.com/${v}`;
+  if (host === "linkedin" && !/linkedin\.com/i.test(v))
+    v = `https://www.linkedin.com/in/${v.replace(/^@/, "")}`;
+  if (!/^https?:\/\//i.test(v)) v = `https://${v}`;
+  return v.split("?")[0]!.replace(/\/$/, "");
+}
+
+function inputFor(platform: ScrapePlatform, targets: string[]) {
+  switch (platform) {
+    case "instagram":
+    case "instagram_peers":
+      return { usernames: targets, resultsLimit: 12 };
+    case "linkedin":
+      return { targetUrls: targets, maxPosts: 15 };
+    case "youtube":
+      return {
+        startUrls: targets.map((url) => ({ url: url.endsWith("/videos") ? url : `${url}/videos` })),
+        maxResults: 15,
+        maxResultsShorts: 5,
+        maxResultStreams: 0,
+      };
+  }
+}
+
+export async function startRun(platform: ScrapePlatform, targets: string[]) {
+  const res = await fetch(
+    `https://api.apify.com/v2/acts/${ACTORS[platform]}/runs?token=${encodeURIComponent(token())}&timeout=240&memory=1024`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(inputFor(platform, targets)),
+    },
+  );
+  if (!res.ok) {
+    console.error("[apify] start failed", platform, res.status, (await res.text()).slice(0, 300));
+    throw new UserFacingError("We couldn't start reading your profile. Please try again.");
+  }
+  const json = (await res.json()) as { data: { id: string } };
+  return json.data.id;
+}
+
+export async function checkRun(
+  runId: string,
+): Promise<{ status: "running" | "done" | "failed"; items?: unknown[] }> {
+  const res = await fetch(
+    `https://api.apify.com/v2/actor-runs/${runId}?token=${encodeURIComponent(token())}`,
+  );
+  if (!res.ok) return { status: "running" };
+  const { data } = (await res.json()) as { data: { status: string; defaultDatasetId: string } };
+  if (["READY", "RUNNING"].includes(data.status)) return { status: "running" };
+  if (data.status !== "SUCCEEDED") return { status: "failed" };
+  const itemsRes = await fetch(
+    `https://api.apify.com/v2/datasets/${data.defaultDatasetId}/items?token=${encodeURIComponent(token())}&clean=true&limit=40`,
+  );
+  const items = itemsRes.ok ? ((await itemsRes.json()) as unknown[]) : [];
+  return { status: "done", items };
+}
+
+/** Keeps only the fields we use, so stored rows and prompts stay small. */
+export function trimItems(platform: ScrapePlatform, items: unknown[]) {
+  const s = (v: unknown, n = 400) => (typeof v === "string" ? v.slice(0, n) : undefined);
+  const num = (v: unknown) => (typeof v === "number" ? v : undefined);
+  return items.slice(0, 20).map((raw) => {
+    const it = raw as any;
+    if (platform === "instagram" || platform === "instagram_peers") {
+      return {
+        username: it.username,
+        fullName: it.fullName,
+        bio: s(it.biography, 300),
+        followers: num(it.followersCount),
+        postsCount: num(it.postsCount),
+        isBusiness: it.isBusinessAccount,
+        category: it.businessCategoryName,
+        related: Array.isArray(it.relatedProfiles)
+          ? it.relatedProfiles
+              .slice(0, 12)
+              .map((r: any) => r?.username)
+              .filter(Boolean)
+          : [],
+        posts: Array.isArray(it.latestPosts)
+          ? it.latestPosts.slice(0, platform === "instagram" ? 12 : 4).map((p: any) => ({
+              type: p?.type,
+              caption: s(p?.caption, platform === "instagram" ? 300 : 160),
+              likes: num(p?.likesCount),
+              comments: num(p?.commentsCount),
+              views: num(p?.videoViewCount),
+              date: p?.timestamp,
+            }))
+          : [],
+      };
+    }
+    if (platform === "linkedin") {
+      return {
+        text: s(it.content ?? it.text, 400),
+        type: it.type ?? (it.postImages?.length ? "image" : it.postVideo ? "video" : "text"),
+        likes: num(it.engagement?.likes ?? it.numLikes),
+        comments: num(it.engagement?.comments ?? it.numComments),
+        date: it.postedAt?.date ?? it.postedAt ?? it.postedDate,
+        author: it.author?.name,
+        headline: s(it.author?.info ?? it.author?.headline, 160),
+      };
+    }
+    return {
+      title: s(it.title, 160),
+      views: num(it.viewCount),
+      likes: num(it.likes),
+      date: it.date,
+      channel: it.channelName,
+      subscribers: num(it.numberOfSubscribers),
+      isShort: Boolean(it.url?.includes?.("/shorts/")),
+    };
+  });
+}

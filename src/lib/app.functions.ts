@@ -1,0 +1,720 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- scraped and model JSON is untyped */
+// Server functions for Brand Mirror. Server-only modules are imported inside handlers,
+// because this file also ships to the browser bundle.
+import { createServerFn } from "@tanstack/react-start";
+import { z } from "zod";
+
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { GapData, BrandLines, WeekPost } from "@/lib/types";
+import type { Database } from "@/integrations/supabase/types";
+
+const authed = () => createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]);
+
+/** Turns known errors into a clean message for the screen. */
+async function safe<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof Error && e.name === "UserFacingError") throw new Error(e.message);
+    console.error(e);
+    throw new Error("Something went wrong on our side. Please try again.");
+  }
+}
+
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+/* ---------------- State ---------------- */
+
+export const getAppState = authed().handler(async ({ context }) => {
+  const { supabase, userId } = context;
+  const [profile, accounts, brand, scrapes, gap, week, memory] = await Promise.all([
+    supabase.from("profiles").select("email").eq("id", userId).maybeSingle(),
+    supabase.from("social_accounts").select("*").order("created_at"),
+    supabase.from("brand").select("*").maybeSingle(),
+    supabase
+      .from("scrapes")
+      .select("id, platform, status, summary, error, created_at")
+      .order("created_at", { ascending: false })
+      .limit(12),
+    supabase
+      .from("gap_reports")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("weeks")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase.from("memory_events").select("*").order("created_at", { ascending: false }).limit(40),
+  ]);
+
+  let posts: Database["public"]["Tables"]["posts"]["Row"][] = [];
+  if (week.data) {
+    const { data } = await supabase
+      .from("posts")
+      .select("*")
+      .eq("week_id", week.data.id)
+      .order("position");
+    posts = data ?? [];
+  }
+
+  // Latest scrape per platform.
+  const latest: Record<string, any> = {};
+  for (const s of scrapes.data ?? []) if (!latest[s.platform]) latest[s.platform] = s;
+
+  const own = (accounts.data ?? []).filter((a) => !a.is_role_model);
+  const fields = (brand.data?.fields ?? {}) as { lines?: BrandLines; name?: string };
+
+  let nextStep: "profiles" | "call" | "gap" = "gap";
+  if (own.length === 0) nextStep = "profiles";
+  else if (!brand.data?.call_completed_at) nextStep = "call";
+
+  return {
+    email: profile.data?.email ?? "",
+    name: fields.name ?? "",
+    accounts: accounts.data ?? [],
+    brand: brand.data,
+    lines: fields.lines ?? null,
+    scrapes: latest,
+    gap: gap.data
+      ? {
+          id: gap.data.id,
+          verdict: gap.data.verdict,
+          data: gap.data.data as unknown as GapData,
+          created_at: gap.data.created_at,
+        }
+      : null,
+    week: week.data,
+    posts,
+    memory: memory.data ?? [],
+    nextStep,
+  };
+});
+
+/* ---------------- Where you post ---------------- */
+
+export const saveAccounts = authed()
+  .inputValidator(
+    z.object({
+      instagram: z.string().max(200).default(""),
+      linkedin: z.string().max(300).default(""),
+      youtube: z.string().max(300).default(""),
+      roleModel: z.string().max(200).default(""),
+    }),
+  )
+  .handler(({ data, context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { cleanInstagram, cleanUrl, startRun } = await import("@/lib/backend/apify.server");
+      const { spendAllowance } = await import("@/lib/backend/limits.server");
+      const { UserFacingError } = await import("@/lib/backend/ai.server");
+
+      const rows: Array<{
+        platform: "instagram" | "linkedin" | "youtube";
+        handle: string;
+        is_role_model: boolean;
+      }> = [];
+      if (data.instagram.trim())
+        rows.push({
+          platform: "instagram",
+          handle: cleanInstagram(data.instagram),
+          is_role_model: false,
+        });
+      if (data.linkedin.trim())
+        rows.push({
+          platform: "linkedin",
+          handle: cleanUrl(data.linkedin, "linkedin"),
+          is_role_model: false,
+        });
+      if (data.youtube.trim())
+        rows.push({
+          platform: "youtube",
+          handle: cleanUrl(data.youtube, "youtube"),
+          is_role_model: false,
+        });
+      if (rows.length === 0)
+        throw new UserFacingError("Add at least one profile: Instagram, LinkedIn or YouTube.");
+      if (data.roleModel.trim())
+        rows.push({
+          platform: "instagram",
+          handle: cleanInstagram(data.roleModel),
+          is_role_model: true,
+        });
+
+      await spendAllowance(userId, "scrape");
+
+      await supabase.from("social_accounts").delete().eq("user_id", userId);
+      const { error } = await supabase
+        .from("social_accounts")
+        .insert(rows.map((r) => ({ ...r, user_id: userId })));
+      if (error) throw error;
+
+      // Start reading every profile in the background.
+      for (const r of rows.filter((x) => !x.is_role_model)) {
+        try {
+          const runId = await startRun(r.platform, [r.handle]);
+          await supabase.from("scrapes").insert({
+            id: crypto.randomUUID(),
+            user_id: userId,
+            platform: r.platform,
+            status: "running",
+            apify_run_id: runId,
+          });
+        } catch (e) {
+          await supabase.from("scrapes").insert({
+            id: crypto.randomUUID(),
+            user_id: userId,
+            platform: r.platform,
+            status: "failed",
+            error: e instanceof Error ? e.message : "Could not start",
+          });
+        }
+      }
+      return { ok: true };
+    }),
+  );
+
+/** Checks running profile reads, stores finished ones with a short summary. */
+export const pollScrapes = authed().handler(({ context }) =>
+  safe(async () => {
+    const { supabase, userId } = context;
+    const { checkRun, trimItems, startRun } = await import("@/lib/backend/apify.server");
+    const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE } =
+      await import("@/lib/backend/ai.server");
+
+    const { data: running } = await supabase.from("scrapes").select("*").eq("status", "running");
+    const insights: string[] = [];
+
+    for (const s of running ?? []) {
+      if (!s.apify_run_id) continue;
+      const result = await checkRun(s.apify_run_id);
+      if (result.status === "running") continue;
+      if (result.status === "failed") {
+        await supabase
+          .from("scrapes")
+          .update({ status: "failed", error: "The profile could not be read" })
+          .eq("id", s.id);
+        continue;
+      }
+      const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
+      const raw = trimItems(platform, result.items ?? []);
+
+      let summary: any = {};
+      if (platform !== "instagram_peers" && raw.length > 0) {
+        try {
+          const text = await askClaude({
+            model: MODEL_FAST,
+            maxTokens: 900,
+            system: `You read a founder's public ${platform} content and describe how it comes across. ${HOUSE_STYLE}`,
+            prompt: `Here is their recent ${platform} data as JSON:\n${JSON.stringify(raw).slice(0, 14000)}\n\nReply with JSON only:\n{"seen_as": "2 to 4 words, how a stranger would label them from these posts", "headline": "one sentence on what their posts mostly are", "themes": ["up to 4 topics"], "formats": ["formats they use"], "what_works": "one sentence on which posts get the most response, with numbers if present", "insight": "one short, specific thing Charvi could mention on a call, under 25 words"}`,
+          });
+          summary = parseJson(text);
+          if (typeof summary.insight === "string") insights.push(summary.insight);
+        } catch {
+          summary = {};
+        }
+      }
+      await supabase
+        .from("scrapes")
+        .update({ status: "done", raw: raw as any, summary: summary as any })
+        .eq("id", s.id);
+
+      // Once Instagram is read, read the related accounts to find people in the founder's lane.
+      if (platform === "instagram") {
+        const related = (raw[0] as { related?: string[] } | undefined)?.related ?? [];
+        const { data: roleModels } = await supabase
+          .from("social_accounts")
+          .select("handle")
+          .eq("is_role_model", true);
+        const candidates = [
+          ...new Set([...(roleModels ?? []).map((r) => r.handle), ...related]),
+        ].slice(0, 9);
+        if (candidates.length) {
+          try {
+            const runId = await startRun("instagram_peers", candidates);
+            await supabase.from("scrapes").insert({
+              id: crypto.randomUUID(),
+              user_id: userId,
+              platform: "instagram_peers",
+              status: "running",
+              apify_run_id: runId,
+            });
+          } catch {
+            /* peers are optional */
+          }
+        }
+      }
+    }
+
+    const { data: all } = await supabase.from("scrapes").select("platform, status");
+    const pending = (all ?? []).some((s) => s.status === "running" || s.status === "pending");
+    return { pending, insights };
+  }),
+);
+
+/* ---------------- The call ---------------- */
+
+export const startCall = authed().handler(({ context }) =>
+  safe(async () => {
+    const { supabase, userId } = context;
+    const { UserFacingError } = await import("@/lib/backend/ai.server");
+    const { spendAllowance } = await import("@/lib/backend/limits.server");
+    const { getSignedUrl } = await import("@/lib/backend/elevenlabs.server");
+
+    const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
+    if (brand?.call_completed_at)
+      throw new UserFacingError("You've already talked to Charvi. Your brand gap is ready.");
+
+    await spendAllowance(userId, "call_start");
+    const signedUrl = await getSignedUrl();
+
+    const { data: accounts } = await supabase.from("social_accounts").select("*");
+    const { data: scrapes } = await supabase
+      .from("scrapes")
+      .select("platform, summary, status")
+      .eq("status", "done");
+    const find = (p: string, rm = false) =>
+      (accounts ?? [])
+        .filter((a) => a.platform === p && a.is_role_model === rm)
+        .map((a) => a.handle);
+    const snapshot = (scrapes ?? [])
+      .filter((s) => s.platform !== "instagram_peers" && s.summary)
+      .map(
+        (s) =>
+          `${s.platform}: ${(s.summary as any)?.headline ?? ""} ${(s.summary as any)?.what_works ?? ""}`,
+      )
+      .join(" | ");
+
+    await supabase
+      .from("brand")
+      .upsert(
+        { user_id: userId, call_started_at: new Date().toISOString() },
+        { onConflict: "user_id" },
+      );
+
+    return {
+      signedUrl,
+      dynamicVariables: {
+        founder_name: "none",
+        instagram_handle: find("instagram")[0] ?? "none",
+        linkedin_url: find("linkedin")[0] ?? "none",
+        youtube_url: find("youtube")[0] ?? "none",
+        role_models: find("instagram", true).join(", ") || "none",
+        profile_snapshot: snapshot || "none",
+      },
+    };
+  }),
+);
+
+export const markCallConnected = authed()
+  .inputValidator(z.object({ conversationId: z.string().min(4).max(120) }))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    await supabase
+      .from("brand")
+      .upsert(
+        { user_id: userId, call_conversation_id: data.conversationId },
+        { onConflict: "user_id" },
+      );
+    return { ok: true };
+  });
+
+/** After the call: waits for ElevenLabs analysis, stores what Charvi learned. */
+export const finishCall = authed().handler(({ context }) =>
+  safe(async () => {
+    const { supabase, userId } = context;
+    const { getConversation } = await import("@/lib/backend/elevenlabs.server");
+    const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE, UserFacingError } =
+      await import("@/lib/backend/ai.server");
+
+    const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
+    if (brand?.call_completed_at) return { ready: true };
+    if (!brand?.call_conversation_id)
+      throw new UserFacingError("We couldn't find your call. Please talk to Charvi again.");
+
+    const result = await getConversation(brand.call_conversation_id);
+    if (!result.ready) return { ready: false };
+
+    const linesText = await askClaude({
+      model: MODEL_FAST,
+      maxTokens: 900,
+      system: `You turn notes from a brand discovery call into short profile lines. ${HOUSE_STYLE}`,
+      prompt: `Data Charvi collected:\n${JSON.stringify(result.fields)}\n\nCall summary:\n${result.summary}\n\nReply with JSON only. Each value is a short phrase under 12 words, in the founder's own spirit. Use "Not discussed" if unknown.\n{"name": "first name", "goal": "", "sells": "", "audience": "", "sound": "", "topics": "", "never": "", "capacity": "", "lane": "who they are among founders, e.g. early-stage B2B SaaS founders in India"}`,
+    });
+    const lines = parseJson<BrandLines & { name?: string }>(linesText);
+    const { name, ...rest } = lines;
+
+    await supabase
+      .from("brand")
+      .update({
+        fields: {
+          call: result.fields,
+          summary: result.summary,
+          transcript: result.transcript,
+          lines: rest,
+          name: name ?? "",
+        } as any,
+        call_completed_at: new Date().toISOString(),
+      })
+      .eq("user_id", userId);
+    await supabase.from("memory_events").insert({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      kind: "call",
+      text: "You talked to Charvi. Everything you said is now the base of your plan.",
+    });
+    return { ready: true };
+  }),
+);
+
+/* ---------------- Brand gap ---------------- */
+
+const POSITIONS: Record<string, [number, number]> = {
+  wide: [10, 90],
+  some: [32, 82],
+  none: [47, 53],
+  new: [6, 90],
+};
+
+export const generateGap = authed().handler(({ context }) =>
+  safe(async () => {
+    const { supabase, userId } = context;
+    const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
+      await import("@/lib/backend/ai.server");
+    const { spendAllowance } = await import("@/lib/backend/limits.server");
+
+    const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
+    if (!brand?.call_completed_at)
+      throw new UserFacingError("Talk to Charvi first. Your gap comes from that conversation.");
+
+    await spendAllowance(userId, "gap");
+
+    const { data: scrapes } = await supabase
+      .from("scrapes")
+      .select("platform, raw, summary, status")
+      .eq("status", "done");
+    const own = (scrapes ?? []).filter((s) => s.platform !== "instagram_peers");
+    const peersRaw = (scrapes ?? [])
+      .filter((s) => s.platform === "instagram_peers")
+      .flatMap((s) => (s.raw as any[]) ?? []);
+    const { data: accounts } = await supabase
+      .from("social_accounts")
+      .select("platform, handle, is_role_model");
+    const fields = brand.fields as any;
+
+    const postCount = own.reduce((n, s) => {
+      const raw = (s.raw as any[]) ?? [];
+      if (s.platform === "instagram") return n + (raw[0]?.posts?.length ?? 0);
+      return n + raw.length;
+    }, 0);
+
+    const myFollowers = own.find((s) => s.platform === "instagram")?.raw as any[] | undefined;
+    const followers = myFollowers?.[0]?.followers;
+
+    const prompt = `FOUNDER, from their call with Charvi:
+${JSON.stringify(fields.call ?? {}).slice(0, 6000)}
+Call summary: ${fields.summary ?? ""}
+Profile lines: ${JSON.stringify(fields.lines ?? {})}
+
+THEIR PUBLIC CONTENT (${postCount} posts found${followers ? `, ${followers} Instagram followers` : ""}):
+${JSON.stringify(own.map((s) => ({ platform: s.platform, summary: s.summary, posts: s.raw }))).slice(0, 16000)}
+
+CANDIDATE PEERS (real accounts we read; you may ONLY pick from these, never invent anyone):
+${JSON.stringify(peersRaw.map((p) => ({ username: p.username, name: p.fullName, bio: p.bio, followers: p.followers, posts: p.posts }))).slice(0, 9000)}
+
+Their own accounts: ${JSON.stringify(accounts ?? [])}
+
+TASK. Compare how they want to be seen (from the call) with how their public posts make them look today. Be honest. If there is no real gap, say so: verdict "none". If they have almost no posts (under 3), verdict "new". Otherwise "wide" or "some".
+
+Pick up to 3 peers from the candidates who are in the same lane: same audience, similar size (within roughly 0.3x to 5x their followers when known), and actively posting. Skip celebrities and anyone outside the lane. If none fit, return an empty list.
+
+Reply with JSON only, in this exact shape:
+{
+  "verdict": "wide | some | none | new",
+  "verdictA": "first words of the headline, e.g. There's a ",
+  "verdictEm": "one word in italics, e.g. wide",
+  "verdictB": "rest, e.g.  gap.",
+  "gapLabel": "2 or 3 words for the slider pill, e.g. Wide gap",
+  "todayLabel": "2 to 4 words: how people see them today",
+  "wantLabel": "2 to 4 words: how they want to be seen",
+  "sentence": "Charvi's one or two sentence verdict, spoken to them as 'you', under 30 words",
+  "todayText": "one sentence on what their posts say today",
+  "wantQuote": "how they described what they want to be known for, close to their own words",
+  "tiles": [{"label": "post type, 2 or 3 words", "text": "short description of a real recent post"}],
+  "peers": [{"handle": "username from candidates", "name": "", "size": "e.g. Same audience, 12K followers", "does": "one sentence: what they post and what works for them", "diff": "one sentence: how this founder is different, so it reads as their own spot"}],
+  "movesTitle": "HOW TO CLOSE IT, or HOW TO STAY THERE when verdict is none, or YOUR FIRST 3 MOVES when verdict is new",
+  "moves": [{"title": "the move, under 9 words", "why": "why, tied to their own data", "how": "the exact format and approach", "example": "a ready opening line for a post", "when": "Monday | Tuesday | Wednesday | Thursday | Friday"}]
+}
+Exactly 3 moves, on different days. Up to 3 tiles.`;
+
+    const text = await askClaude({
+      model: MODEL_SMART,
+      maxTokens: 3500,
+      system: `You are Charvi, a sharp and honest personal brand strategist for founders. ${HOUSE_STYLE}`,
+      prompt,
+    });
+    const out = parseJson<GapData & { verdict: string }>(text);
+    const verdict = (
+      ["wide", "some", "none", "new"].includes(out.verdict) ? out.verdict : "some"
+    ) as "wide" | "some" | "none" | "new";
+    const [todayPos, wantPos] = POSITIONS[verdict]!;
+    const peerLookup = new Map(peersRaw.map((p: any) => [String(p.username).toLowerCase(), p]));
+    const data: GapData = {
+      ...out,
+      todayPos,
+      wantPos,
+      tiles: (out.tiles ?? []).slice(0, 3),
+      peers: (out.peers ?? [])
+        .filter((p) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
+        .slice(0, 3)
+        .map((p) => {
+          const handle = String(p.handle).replace(/^@/, "");
+          return {
+            ...p,
+            handle,
+            name: p.name || peerLookup.get(handle.toLowerCase())?.fullName || handle,
+            links: [{ label: "Instagram", url: `https://www.instagram.com/${handle}/` }],
+          };
+        }),
+      moves: (out.moves ?? []).slice(0, 3),
+    };
+
+    const { error } = await supabase
+      .from("gap_reports")
+      .insert({ id: crypto.randomUUID(), user_id: userId, verdict, data: data as any });
+    if (error) throw error;
+    await supabase.from("memory_events").insert({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      kind: "gap",
+      text:
+        verdict === "none"
+          ? "Charvi found no gap. Your plan keeps you on track."
+          : `Charvi found a ${verdict === "new" ? "blank page" : `${verdict} gap`}: ${data.todayLabel} today, ${data.wantLabel} next.`,
+    });
+    return { ok: true };
+  }),
+);
+
+/* ---------------- The week ---------------- */
+
+const postShape = `{"day": "Mon", "platform": "instagram | linkedin | youtube", "format": "e.g. Carousel, Reel, Text post, Short", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise"}`;
+
+async function weekContext(supabase: any) {
+  const [{ data: brand }, { data: gap }, { data: memory }, { data: accounts }, { data: scrapes }] =
+    await Promise.all([
+      supabase.from("brand").select("fields").maybeSingle(),
+      supabase
+        .from("gap_reports")
+        .select("data, verdict")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("memory_events")
+        .select("kind, text, created_at")
+        .order("created_at", { ascending: false })
+        .limit(25),
+      supabase.from("social_accounts").select("platform").eq("is_role_model", false),
+      supabase.from("scrapes").select("platform, summary").eq("status", "done"),
+    ]);
+  const platforms = [...new Set((accounts ?? []).map((a: any) => a.platform))];
+  return `Profile lines: ${JSON.stringify(brand?.fields?.lines ?? {})}
+From the call: ${JSON.stringify(brand?.fields?.call ?? {}).slice(0, 5000)}
+Brand gap (${gap?.verdict}): ${JSON.stringify(gap?.data ?? {}).slice(0, 5000)}
+How their content reads today: ${JSON.stringify((scrapes ?? []).filter((s: any) => s.platform !== "instagram_peers").map((s: any) => ({ platform: s.platform, ...s.summary })))}
+What Charvi has learned since (newest first, respect it): ${JSON.stringify(memory ?? [])}
+Platforms they use: ${platforms.join(", ") || "instagram"}. Instagram is the main one if they have it.`;
+}
+
+export const generateWeek = authed().handler(({ context }) =>
+  safe(async () => {
+    const { supabase, userId } = context;
+    const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
+      await import("@/lib/backend/ai.server");
+    const { spendAllowance } = await import("@/lib/backend/limits.server");
+
+    const { count } = await supabase
+      .from("gap_reports")
+      .select("id", { count: "exact", head: true });
+    if (!count) throw new UserFacingError("Your brand gap comes first. Then the week.");
+    await spendAllowance(userId, "week");
+
+    const text = await askClaude({
+      model: MODEL_SMART,
+      maxTokens: 7000,
+      system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
+      prompt: `${await weekContext(supabase)}
+
+Write a 5-post plan for Monday to Friday that puts the 3 moves from the brand gap into practice, on the days the moves name. Mix formats. Each post has one clear point of view. If a person in their lane posted something worth responding to, one post may reply to it, always crediting them by name.
+
+Reply with JSON only: an array of 5 objects shaped like ${postShape}`,
+    });
+    const posts = parseJson<WeekPost[]>(text).slice(0, 5);
+
+    const monday = new Date();
+    monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
+    const weekId = crypto.randomUUID();
+    const { error } = await supabase
+      .from("weeks")
+      .insert({ id: weekId, user_id: userId, week_start: monday.toISOString().slice(0, 10) });
+    if (error) throw error;
+    const { error: postsError } = await supabase.from("posts").insert(
+      posts.map((p, i) => ({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        week_id: weekId,
+        position: i,
+        day: DAYS[i] ?? "Mon",
+        platform: p.platform || "instagram",
+        format: p.format || "Post",
+        title: p.title,
+        topic: p.topic,
+        point_of_view: p.point_of_view,
+        caption: p.caption,
+        image_prompt: p.image_prompt || null,
+        reel_script: p.reel_script || null,
+      })),
+    );
+    if (postsError) throw postsError;
+    await supabase.from("memory_events").insert({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      kind: "week",
+      text: "Charvi wrote a new week of posts for you.",
+    });
+    return { ok: true };
+  }),
+);
+
+export const setPostStatus = authed()
+  .inputValidator(
+    z.object({ id: z.string().uuid(), status: z.enum(["ready", "posted", "skipped"]) }),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: post } = await supabase
+      .from("posts")
+      .update({ status: data.status })
+      .eq("id", data.id)
+      .select("title, format")
+      .maybeSingle();
+    if (post && data.status !== "ready") {
+      await supabase.from("memory_events").insert({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        kind: data.status,
+        text:
+          data.status === "posted"
+            ? `You posted "${post.title}" (${post.format}).`
+            : `You skipped "${post.title}" (${post.format}). Fewer posts like this.`,
+      });
+    }
+    return { ok: true };
+  });
+
+export const regeneratePost = authed()
+  .inputValidator(z.object({ id: z.string().uuid() }))
+  .handler(({ data, context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE } =
+        await import("@/lib/backend/ai.server");
+      const { spendAllowance } = await import("@/lib/backend/limits.server");
+      await spendAllowance(userId, "regenerate");
+
+      const { data: old } = await supabase.from("posts").select("*").eq("id", data.id).single();
+      if (!old) throw new Error("Post not found");
+      const text = await askClaude({
+        model: MODEL_SMART,
+        maxTokens: 2500,
+        system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
+        prompt: `${await weekContext(supabase)}
+
+The founder did not want this post: ${JSON.stringify({ title: old.title, format: old.format, topic: old.topic })}.
+Write one different post for ${old.day} on a different angle, still serving the same move. Reply with JSON only shaped like ${postShape}`,
+      });
+      const p = parseJson<WeekPost>(text);
+      await supabase
+        .from("posts")
+        .update({
+          platform: p.platform || old.platform,
+          format: p.format || old.format,
+          title: p.title,
+          topic: p.topic,
+          point_of_view: p.point_of_view,
+          caption: p.caption,
+          image_prompt: p.image_prompt || null,
+          reel_script: p.reel_script || null,
+          status: "ready",
+        })
+        .eq("id", data.id);
+      await supabase.from("memory_events").insert({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        kind: "regenerated",
+        text: `You asked for another idea instead of "${old.title}".`,
+      });
+      return { ok: true };
+    }),
+  );
+
+/* ---------------- Profile ---------------- */
+
+export const updateBrandLine = authed()
+  .inputValidator(
+    z.object({
+      key: z.enum(["goal", "sells", "audience", "sound", "topics", "never", "capacity", "lane"]),
+      value: z.string().min(1).max(300),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: brand } = await supabase.from("brand").select("fields").maybeSingle();
+    const fields = (brand?.fields ?? {}) as any;
+    const old = fields.lines?.[data.key];
+    fields.lines = { ...(fields.lines ?? {}), [data.key]: data.value };
+    await supabase.from("brand").upsert({ user_id: userId, fields }, { onConflict: "user_id" });
+    await supabase.from("memory_events").insert({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      kind: "edit",
+      text: old ? `You changed "${old}" to "${data.value}".` : `You added "${data.value}".`,
+    });
+    return { ok: true };
+  });
+
+export const sendFeedback = authed()
+  .inputValidator(
+    z.object({ message: z.string().min(2).max(2000), page: z.string().max(100).optional() }),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { error } = await supabase.from("feedback").insert({
+      id: crypto.randomUUID(),
+      user_id: userId,
+      message: data.message,
+      page: data.page ?? null,
+    });
+    if (error) throw new Error("Could not send. Please try again.");
+    return { ok: true };
+  });
+
+export const deleteMyData = authed().handler(({ context }) =>
+  safe(async () => {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { deleteConversation } = await import("@/lib/backend/elevenlabs.server");
+    const { data: brand } = await context.supabase
+      .from("brand")
+      .select("call_conversation_id")
+      .maybeSingle();
+    if (brand?.call_conversation_id) await deleteConversation(brand.call_conversation_id);
+    // Deleting the auth user removes the profile, and every table cascades from the profile.
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(context.userId);
+    if (error) throw error;
+    return { ok: true };
+  }),
+);

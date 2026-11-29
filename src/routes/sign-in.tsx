@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthSession } from "@/lib/auth-context";
+import { Page } from "@/components/brand/shell";
 import {
   normalizeEmail,
   normalizeOtpCode,
@@ -44,7 +45,7 @@ function SignInPage() {
 
   useEffect(() => {
     if (isReady && user) {
-      void navigate({ to: "/profiles", replace: true });
+      void navigate({ to: "/gap", replace: true });
     }
   }, [isReady, navigate, user]);
 
@@ -101,7 +102,7 @@ function SignInPage() {
       return;
     }
 
-    await navigate({ to: "/profiles", replace: true });
+    await navigate({ to: "/gap", replace: true });
   }
 
   async function handleResendCode() {
@@ -123,25 +124,23 @@ function SignInPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-6 sm:px-10 sm:py-8">
-        <Link
-          to="/"
-          className="font-serif text-base font-medium tracking-[-0.01em] text-foreground transition-colors hover:text-accent-text"
-        >
+    <Page className="flex min-h-screen flex-col">
+      <header className="mx-auto flex w-full max-w-[1120px] items-center justify-between">
+        <Link to="/" className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
           Brand Mirror
         </Link>
       </header>
 
-      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-6 pb-20 pt-6">
-        <div className="rounded-2xl border border-border bg-card p-8 sm:p-10">
+      <main className="mx-auto flex w-full max-w-[520px] flex-1 flex-col justify-center pb-20 pt-6">
+        <div className="glass rounded-[36px] p-8 sm:p-12">
           {step === "email" ? (
             <>
-              <h1 className="font-serif text-3xl font-medium tracking-[-0.02em] text-foreground">
+              <h1 className="serif text-[52px] leading-none tracking-[-0.02em] text-foreground">
                 Save your brand
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                Enter your email and we will send a one-time 6-digit code.
+                Your story, your plan and everything Charvi learns stays in your account. We&apos;ll
+                email you a 6-digit code.
               </p>
 
               <form onSubmit={handleSendCode} noValidate className="mt-7 space-y-5">
@@ -161,29 +160,35 @@ function SignInPage() {
                       setEmail(event.target.value);
                       if (errorMessage) setErrorMessage(null);
                     }}
+                    className="glass-field h-14 rounded-2xl"
                     disabled={submitting}
                     aria-invalid={errorMessage ? "true" : "false"}
                   />
                 </div>
 
                 {errorMessage && (
-                  <p role="alert" className="text-sm text-accent-text">
+                  <p role="alert" className="text-sm text-destructive">
                     {errorMessage}
                   </p>
                 )}
 
-                <Button type="submit" className="w-full" disabled={submitting}>
+                <Button
+                  type="submit"
+                  className="btn-dark h-14 w-full rounded-full text-[17px] font-semibold"
+                  disabled={submitting}
+                >
                   {submitting ? "Sending code..." : "Send me a code"}
                 </Button>
               </form>
             </>
           ) : (
             <>
-              <h1 className="font-serif text-3xl font-medium tracking-[-0.02em] text-foreground">
+              <h1 className="serif text-[52px] leading-none tracking-[-0.02em] text-foreground">
                 Check your inbox
               </h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                We sent a 6-digit code to <span className="font-medium text-foreground">{email}</span>.
+                We sent a 6-digit code to{" "}
+                <span className="font-medium text-foreground">{email}</span>.
               </p>
 
               <form onSubmit={handleVerifyCode} noValidate className="mt-7 space-y-5">
@@ -211,7 +216,7 @@ function SignInPage() {
                         <InputOTPSlot
                           key={index}
                           index={index}
-                          className="h-12 w-full rounded-lg border border-border bg-card text-base font-medium tabular-nums shadow-none first:rounded-lg last:rounded-lg"
+                          className="glass-field h-14 w-full rounded-2xl text-lg font-medium tabular-nums shadow-none first:rounded-2xl last:rounded-2xl"
                         />
                       ))}
                     </InputOTPGroup>
@@ -219,7 +224,7 @@ function SignInPage() {
                 </div>
 
                 {errorMessage && (
-                  <p role="alert" className="text-sm text-accent-text">
+                  <p role="alert" className="text-sm text-destructive">
                     {errorMessage}
                   </p>
                 )}
@@ -230,7 +235,11 @@ function SignInPage() {
                   </p>
                 )}
 
-                <Button type="submit" className="w-full" disabled={submitting}>
+                <Button
+                  type="submit"
+                  className="btn-dark h-14 w-full rounded-full text-[17px] font-semibold"
+                  disabled={submitting}
+                >
                   {submitting ? "Checking code..." : "Continue"}
                 </Button>
               </form>
@@ -262,6 +271,6 @@ function SignInPage() {
           )}
         </div>
       </main>
-    </div>
+    </Page>
   );
 }

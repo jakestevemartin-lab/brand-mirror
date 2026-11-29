@@ -1,6 +1,7 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
 import { supabase } from "@/integrations/supabase/client";
+import { FeedbackButton } from "@/components/brand/shell";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -15,5 +16,10 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
-  return <Outlet />;
+  return (
+    <>
+      <Outlet />
+      <FeedbackButton />
+    </>
+  );
 }

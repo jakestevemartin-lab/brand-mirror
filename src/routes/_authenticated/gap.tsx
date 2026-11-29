@@ -1,0 +1,327 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+
+import {
+  AppHeader,
+  CHARVI,
+  CharviChip,
+  ErrorNote,
+  Page,
+  Thinking,
+  useAppState,
+} from "@/components/brand/shell";
+import { generateGap, pollScrapes } from "@/lib/app.functions";
+import type { GapData } from "@/lib/types";
+
+export const Route = createFileRoute("/_authenticated/gap")({
+  head: () => ({ meta: [{ title: "Your brand gap | Brand Mirror" }] }),
+  component: GapPage,
+});
+
+function GapPage() {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const state = useAppState();
+  const poll = useServerFn(pollScrapes);
+  const generate = useServerFn(generateGap);
+  const [error, setError] = useState<string | null>(null);
+  const started = useRef(false);
+
+  const s = state.data;
+
+  useEffect(() => {
+    if (!s) return;
+    if (s.nextStep === "profiles") void navigate({ to: "/profiles", replace: true });
+    else if (s.nextStep === "call") void navigate({ to: "/call", replace: true });
+  }, [s, navigate]);
+
+  async function run() {
+    setError(null);
+    try {
+      // Let profile reading finish first (up to about two minutes).
+      for (let i = 0; i < 24; i++) {
+        const r = await poll();
+        if (!r.pending) break;
+        await new Promise((res) => setTimeout(res, 5000));
+      }
+      await generate();
+      await qc.invalidateQueries({ queryKey: ["app-state"] });
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  useEffect(() => {
+    if (!s || s.nextStep !== "gap" || s.gap || started.current) return;
+    started.current = true;
+    void run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s]);
+
+  if (state.error)
+    return (
+      <Page>
+        <ErrorNote message={(state.error as Error).message} onRetry={() => void state.refetch()} />
+      </Page>
+    );
+
+  if (!s || s.nextStep !== "gap" || !s.gap) {
+    return (
+      <Page>
+        {s && <AppHeader name={s.name} />}
+        {error ? (
+          <ErrorNote message={error} onRetry={() => void run()} />
+        ) : (
+          <Thinking
+            title="Working out your gap"
+            lines={[
+              "Reading your posts.",
+              "Comparing them with what you told me.",
+              "Finding people in your lane.",
+            ]}
+          />
+        )}
+      </Page>
+    );
+  }
+
+  return (
+    <Page>
+      <AppHeader name={s.name} />
+      <GapView data={s.gap.data} name={s.name} isNew={s.gap.verdict === "new"} />
+    </Page>
+  );
+}
+
+export function GapView({ data, name, isNew }: { data: GapData; name: string; isNew: boolean }) {
+  const l = Math.min(data.todayPos, data.wantPos);
+  const r = Math.max(data.todayPos, data.wantPos);
+  const close = r - l < 30;
+  const edge = (p: number): [string, "left" | "right" | "center"] =>
+    p < 25 ? ["-14px", "left"] : p > 75 ? ["calc(-100% + 14px)", "right"] : ["-50%", "center"];
+  const [ts, ta] = close ? (["calc(-100% + 14px)", "right"] as const) : edge(data.todayPos);
+  const [ws, wa] = close ? (["-14px", "left"] as const) : edge(data.wantPos);
+
+  return (
+    <main className="mx-auto mt-14 flex max-w-[1200px] flex-col">
+      {/* The answer */}
+      <section className="flex flex-col items-center gap-[18px] text-center">
+        <CharviChip>
+          {isNew
+            ? `You're starting fresh${name ? `, ${name}` : ""}. That's a good thing.`
+            : `Here's what I noticed${name ? `, ${name}` : ""}.`}
+        </CharviChip>
+        <span className="label-caps mt-1.5 !text-[13px] !text-[#6E6E73]">Your brand gap</span>
+        <h1 className="serif text-[64px] leading-[0.95] tracking-[-0.025em] sm:text-[108px]">
+          {data.verdictA}
+          <em>{data.verdictEm}</em>
+          {data.verdictB}
+        </h1>
+
+        <div className="glass mt-2.5 w-full rounded-[36px] px-6 pb-4 pt-14 sm:px-[72px]">
+          <div className="relative h-[136px]">
+            <div className="absolute inset-x-0 top-[47px] h-0.5 rounded bg-black/10" />
+            <div
+              className="absolute top-[42px] h-3 rounded-full bg-gradient-to-r from-[#C9CCD4] to-[#6E6E73]"
+              style={{ left: `${l}%`, width: `${r - l}%` }}
+            />
+            <span
+              className="absolute -top-3.5 -translate-x-1/2 whitespace-nowrap rounded-full border border-black/10 bg-white/85 px-4 py-[7px] text-sm font-semibold shadow-[0_6px_16px_-8px_rgba(0,0,0,0.2)]"
+              style={{ left: `${(l + r) / 2}%` }}
+            >
+              {data.gapLabel}
+            </span>
+            <div
+              className="absolute top-[34px] h-7 w-7 -translate-x-1/2 rounded-full border-[3px] border-[#A7ABB5] bg-white shadow"
+              style={{ left: `${data.todayPos}%` }}
+            />
+            <div
+              className="absolute top-[34px] h-7 w-7 -translate-x-1/2 rounded-full border-[3px] border-white bg-[#6E6E73] shadow"
+              style={{ left: `${data.wantPos}%` }}
+            />
+            <div
+              className="absolute top-[84px] flex w-[240px] flex-col gap-1"
+              style={{ left: `${data.todayPos}%`, transform: `translateX(${ts})`, textAlign: ta }}
+            >
+              <span className="label-caps">How people see you</span>
+              <span className="text-xl font-semibold tracking-[-0.02em] text-[#6E6E73]">
+                {data.todayLabel}
+              </span>
+            </div>
+            <div
+              className="absolute top-[84px] flex w-[240px] flex-col gap-1"
+              style={{ left: `${data.wantPos}%`, transform: `translateX(${ws})`, textAlign: wa }}
+            >
+              <span className="label-caps !text-foreground">How you want to be seen</span>
+              <span className="text-xl font-semibold tracking-[-0.02em]">{data.wantLabel}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex max-w-[900px] items-end gap-4">
+          <img
+            src={CHARVI}
+            alt="Charvi"
+            className="h-14 w-14 flex-none rounded-full object-cover shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]"
+          />
+          <div className="glass rounded-[30px_30px_30px_8px] px-9 pb-[30px] pt-7 text-left">
+            <span className="label-caps mb-2.5 block">Charvi says</span>
+            <p className="serif text-[32px] leading-[1.12] sm:text-[40px]">
+              &ldquo;{data.sentence}&rdquo;
+            </p>
+          </div>
+        </div>
+        <a
+          href="#why"
+          className="mt-1.5 text-[15px] font-medium text-[#6E6E73] hover:text-foreground"
+        >
+          Why we say this ↓
+        </a>
+      </section>
+
+      {/* Why */}
+      <section id="why" className="mt-10 flex flex-col gap-[18px]">
+        <span className="label-caps ml-2 !text-[13px] !text-[#6E6E73]">Why we say this</span>
+        <div className="grid gap-6 md:grid-cols-2">
+          <div className="glass flex flex-col gap-[18px] rounded-[28px] p-8">
+            <span className="text-base font-semibold text-[#6E6E73]">
+              What your posts say today
+            </span>
+            {data.tiles.length > 0 && (
+              <div className="grid grid-cols-3 gap-2.5">
+                {data.tiles.map((t) => (
+                  <div
+                    key={t.label + t.text}
+                    className="flex aspect-square flex-col justify-end gap-1 rounded-2xl border border-white/70 bg-gradient-to-br from-[#C9CCD4] to-[#8D919C] p-3 text-white"
+                  >
+                    <span className="text-[13px] font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.25)]">
+                      {t.label}
+                    </span>
+                    <span className="line-clamp-3 text-[11px] leading-tight opacity-90">
+                      {t.text}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[17px] leading-relaxed text-[#3A3A3C]">{data.todayText}</p>
+          </div>
+          <div className="glass flex flex-col gap-[18px] rounded-[28px] p-8">
+            <span className="text-base font-semibold">What you told Charvi</span>
+            <p className="serif text-4xl leading-[1.15]">&ldquo;{data.wantQuote}&rdquo;</p>
+            <div className="mt-auto flex items-center gap-2.5 text-sm text-[#6E6E73]">
+              <img src={CHARVI} alt="" className="h-6 w-6 rounded-full object-cover" />
+              In your own words, from your call
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* People in your lane */}
+      <section className="mt-16 flex flex-col gap-[18px]">
+        <span className="label-caps ml-2 !text-[13px] !text-[#6E6E73]">
+          People in your lane, doing it well
+        </span>
+        {data.peers.length === 0 ? (
+          <div className="glass rounded-[28px] p-7 text-[16px] text-[#3A3A3C]">
+            I couldn&apos;t find people in your lane yet. Add your Instagram, or someone you look up
+            to, and I&apos;ll look again.
+          </div>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-3">
+            {data.peers.map((p) => (
+              <div key={p.handle} className="glass flex flex-col gap-4 rounded-[28px] p-[26px]">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-12 w-12 flex-none items-center justify-center rounded-full bg-gradient-to-br from-[#D9DBE1] to-[#8D919C] font-semibold text-white">
+                    {p.name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-[17px] font-semibold tracking-[-0.01em]">{p.name}</span>
+                    <span className="text-[13px] text-[#6E6E73]">{p.size}</span>
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="label-caps">What they do</span>
+                  <span className="text-[15px] leading-snug">{p.does}</span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="label-caps">How you&apos;re different</span>
+                  <span className="text-[15px] leading-snug text-[#3A3A3C]">{p.diff}</span>
+                </div>
+                <div className="mt-auto flex flex-wrap gap-2 pt-1.5">
+                  {p.links.map((l) => (
+                    <a
+                      key={l.url}
+                      href={l.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-full border border-white/90 bg-white/70 px-3.5 py-[7px] text-[13px] font-medium"
+                    >
+                      {l.label} ↗
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* How to close it */}
+      <section className="mt-[72px] flex flex-col gap-[18px]">
+        <span className="label-caps ml-2 !text-[13px] !text-[#6E6E73]">{data.movesTitle}</span>
+        {data.moves.map((m, i) => (
+          <div
+            key={m.title}
+            className="glass grid gap-7 rounded-[30px] p-8 md:grid-cols-[56px_1fr_1.1fr] md:px-10"
+          >
+            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-black/10 bg-white/80 text-[17px] font-semibold">
+              {i + 1}
+            </span>
+            <div className="flex flex-col gap-3">
+              <span className="text-[26px] font-semibold leading-tight tracking-[-0.025em]">
+                {m.title}
+              </span>
+              <span className="text-base leading-relaxed text-[#6E6E73]">
+                <b className="font-semibold text-[#3A3A3C]">Why: </b>
+                {m.why}
+              </span>
+              <span className="mt-1.5 self-start rounded-full border border-white/90 bg-white/70 px-3.5 py-[7px] text-[13px] font-semibold">
+                In your week: {m.when}
+              </span>
+            </div>
+            <div className="flex flex-col gap-3.5">
+              <span className="text-base leading-relaxed text-[#3A3A3C]">
+                <b className="font-semibold">How: </b>
+                {m.how}
+              </span>
+              <div className="flex flex-col gap-1.5 rounded-[18px] border border-white/85 bg-white/55 px-[18px] py-4">
+                <span className="label-caps">For example</span>
+                <span className="serif text-[22px] leading-tight">&ldquo;{m.example}&rdquo;</span>
+              </div>
+            </div>
+          </div>
+        ))}
+      </section>
+
+      <section className="glass mt-10 flex flex-col items-start justify-between gap-6 rounded-[36px] p-10 sm:flex-row sm:items-center sm:px-[52px]">
+        <div className="flex flex-col gap-2">
+          <span className="serif text-[46px] leading-none">
+            {isNew ? "Your first week is ready." : "Your week is ready."}
+          </span>
+          <span className="text-[17px] text-[#6E6E73]">
+            5 posts, built on these 3 moves. Ready to copy and post.
+          </span>
+        </div>
+        <Link
+          to="/week"
+          className="btn-dark inline-flex h-14 flex-none items-center rounded-full px-9 text-[17px] font-semibold"
+        >
+          {isNew ? "Show my first week →" : "Show my week →"}
+        </Link>
+      </section>
+    </main>
+  );
+}

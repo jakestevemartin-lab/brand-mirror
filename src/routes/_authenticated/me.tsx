@@ -1,0 +1,250 @@
+import { useState } from "react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { format } from "date-fns";
+import { toast } from "sonner";
+import { z } from "zod";
+
+import { AppHeader, CHARVI, LightButton, Page, useAppState } from "@/components/brand/shell";
+import { deleteMyData, updateBrandLine } from "@/lib/app.functions";
+import { useAuthSession } from "@/lib/auth-context";
+import { LINE_LABELS, type BrandLines } from "@/lib/types";
+import { supabase } from "@/integrations/supabase/client";
+
+const tabs = ["brand", "memory", "account"] as const;
+type Tab = (typeof tabs)[number];
+
+export const Route = createFileRoute("/_authenticated/me")({
+  validateSearch: z.object({ tab: z.enum(tabs).optional() }),
+  head: () => ({ meta: [{ title: "My brand | Brand Mirror" }] }),
+  component: MePage,
+});
+
+const COPY: Record<Tab, { title: string; sub: string; charvi: string }> = {
+  brand: {
+    title: "My brand",
+    sub: "The foundation every plan is built on.",
+    charvi: "This is what I know about you. Fix anything that's wrong.",
+  },
+  memory: {
+    title: "Memory",
+    sub: "How your plan gets better every week.",
+    charvi: "Everything you do teaches me. Here's what I've learned so far.",
+  },
+  account: { title: "Account", sub: "Your sign-in and your data.", charvi: "" },
+};
+
+function MePage() {
+  const { tab = "brand" } = Route.useSearch();
+  const navigate = useNavigate();
+  const state = useAppState();
+  const s = state.data;
+  const c = COPY[tab];
+
+  return (
+    <Page>
+      <AppHeader name={s?.name} />
+      <main className="mx-auto mt-14 flex max-w-[900px] flex-col gap-7">
+        <div className="flex flex-col gap-1">
+          <h1 className="serif text-[68px] leading-none tracking-[-0.02em]">{c.title}</h1>
+          <p className="text-[17px] text-[#6E6E73]">{c.sub}</p>
+        </div>
+        <div className="glass flex self-start rounded-full p-[5px]">
+          {tabs.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => void navigate({ to: "/me", search: { tab: t } })}
+              className={`cursor-pointer rounded-full px-5 py-2 text-[15px] font-medium capitalize ${tab === t ? "bg-white/90 shadow-[0_1px_3px_rgba(0,0,0,0.08)]" : ""}`}
+            >
+              {t === "brand" ? "My brand" : t}
+            </button>
+          ))}
+        </div>
+        {c.charvi && (
+          <div className="flex items-center gap-3">
+            <img src={CHARVI} alt="" className="h-10 w-10 rounded-full object-cover" />
+            <span className="text-[17px] text-[#6E6E73]">{c.charvi}</span>
+          </div>
+        )}
+        {s && tab === "brand" && <BrandTab lines={s.lines} />}
+        {s && tab === "memory" && <MemoryTab memory={s.memory} />}
+        {s && tab === "account" && <AccountTab email={s.email} />}
+      </main>
+    </Page>
+  );
+}
+
+function BrandTab({ lines }: { lines: BrandLines | null }) {
+  const qc = useQueryClient();
+  const fn = useServerFn(updateBrandLine);
+  const [editing, setEditing] = useState<keyof BrandLines | null>(null);
+  const [value, setValue] = useState("");
+  const save = useMutation({
+    mutationFn: (key: keyof BrandLines) => fn({ data: { key, value } }),
+    onSuccess: () => {
+      setEditing(null);
+      void qc.invalidateQueries({ queryKey: ["app-state"] });
+    },
+    onError: () => toast.error("Couldn't save that. Try again."),
+  });
+
+  if (!lines) {
+    return (
+      <div className="glass rounded-[28px] p-7 text-[16px]">
+        Talk to Charvi first. Your brand lines come from that conversation.
+      </div>
+    );
+  }
+
+  const keys = Object.keys(LINE_LABELS) as Array<keyof BrandLines>;
+  return (
+    <div className="glass rounded-[28px] px-7 py-1.5">
+      {keys.map((k, i) => (
+        <div
+          key={k}
+          className={`flex items-center gap-4 py-[18px] ${i < keys.length - 1 ? "border-b border-black/[0.08]" : ""}`}
+        >
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <span className="text-[13px] font-medium text-[#6E6E73]">{LINE_LABELS[k]}</span>
+            {editing === k ? (
+              <input
+                autoFocus
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && value.trim() && save.mutate(k)}
+                className="glass-field h-11 rounded-xl px-3 text-[17px] outline-none"
+              />
+            ) : (
+              <span className="text-[17px]">{lines[k] || "Not set"}</span>
+            )}
+          </div>
+          {editing === k ? (
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="cursor-pointer text-[15px] font-semibold"
+                disabled={!value.trim() || save.isPending}
+                onClick={() => save.mutate(k)}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                className="cursor-pointer text-[15px] text-[#6E6E73]"
+                onClick={() => setEditing(null)}
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="cursor-pointer text-[15px] font-medium"
+              onClick={() => {
+                setEditing(k);
+                setValue(lines[k] ?? "");
+              }}
+            >
+              Edit
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function MemoryTab({
+  memory,
+}: {
+  memory: Array<{ id: string; text: string; created_at: string | null }>;
+}) {
+  if (!memory.length)
+    return (
+      <div className="glass rounded-[28px] p-7">
+        Nothing yet. Post, skip or edit something and I&apos;ll remember it.
+      </div>
+    );
+  return (
+    <ol className="flex flex-col">
+      {memory.map((m, i) => (
+        <li key={m.id} className="relative flex gap-4 pb-6 pl-1">
+          {i < memory.length - 1 && (
+            <span className="absolute left-[7px] top-4 h-full w-px bg-black/15" />
+          )}
+          <span className="mt-1.5 h-3 w-3 flex-none rounded-full bg-[#48484A]" />
+          <div className="flex flex-col gap-1">
+            <span className="text-[13px] text-[#6E6E73]">
+              {m.created_at ? format(new Date(m.created_at), "d MMM") : ""}
+            </span>
+            <span className="text-[17px] leading-snug">{m.text}</span>
+          </div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function AccountTab({ email }: { email: string }) {
+  const { signOut } = useAuthSession();
+  const fn = useServerFn(deleteMyData);
+  const [confirm, setConfirm] = useState(false);
+  const del = useMutation({
+    mutationFn: () => fn(),
+    onSuccess: async () => {
+      await supabase.auth.signOut();
+      window.location.href = "/";
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="glass flex items-center justify-between gap-4 rounded-[24px] px-7 py-5">
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[13px] font-medium text-[#6E6E73]">Signed in as</span>
+          <span className="text-[17px]">{email}</span>
+        </div>
+        <LightButton className="h-10 px-5 text-[15px]" onClick={() => void signOut()}>
+          Log out
+        </LightButton>
+      </div>
+      <div className="glass flex flex-col gap-3 rounded-[24px] px-7 py-6">
+        <span className="serif text-[30px] leading-none">Delete my data</span>
+        <p className="text-[15px] leading-relaxed text-[#6E6E73]">
+          This permanently deletes your profiles, your conversation with Charvi, your brand gap,
+          your plans and everything in memory, then closes your account. This can&apos;t be undone.
+        </p>
+        {confirm ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              disabled={del.isPending}
+              onClick={() => del.mutate()}
+              className="h-11 cursor-pointer rounded-full bg-destructive px-6 text-[15px] font-semibold text-white disabled:opacity-50"
+            >
+              {del.isPending ? "Deleting..." : "Yes, delete everything"}
+            </button>
+            <button
+              type="button"
+              className="cursor-pointer text-[15px]"
+              onClick={() => setConfirm(false)}
+            >
+              Keep my data
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirm(true)}
+            className="glass h-11 cursor-pointer self-start rounded-full px-5 text-[15px] font-medium"
+          >
+            Delete my data
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

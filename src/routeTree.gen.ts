@@ -12,7 +12,12 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as AuthenticatedCallRouteImport } from './routes/_authenticated/call'
+import { Route as AuthenticatedGapRouteImport } from './routes/_authenticated/gap'
+import { Route as AuthenticatedMeRouteImport } from './routes/_authenticated/me'
 import { Route as AuthenticatedProfilesRouteImport } from './routes/_authenticated/profiles'
+import { Route as AuthenticatedWeekRouteImport } from './routes/_authenticated/week'
+import { Route as AuthenticatedPostIdRouteImport } from './routes/_authenticated/post.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,40 +33,101 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AuthenticatedCallRoute = AuthenticatedCallRouteImport.update({
+  id: '/call',
+  path: '/call',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedGapRoute = AuthenticatedGapRouteImport.update({
+  id: '/gap',
+  path: '/gap',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedMeRoute = AuthenticatedMeRouteImport.update({
+  id: '/me',
+  path: '/me',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedProfilesRoute = AuthenticatedProfilesRouteImport.update({
   id: '/profiles',
   path: '/profiles',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedWeekRoute = AuthenticatedWeekRouteImport.update({
+  id: '/week',
+  path: '/week',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedPostIdRoute = AuthenticatedPostIdRouteImport.update({
+  id: '/post/$id',
+  path: '/post/$id',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
+  '/call': typeof AuthenticatedCallRoute
+  '/gap': typeof AuthenticatedGapRoute
+  '/me': typeof AuthenticatedMeRoute
   '/profiles': typeof AuthenticatedProfilesRoute
+  '/week': typeof AuthenticatedWeekRoute
+  '/post/$id': typeof AuthenticatedPostIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/sign-in': typeof SignInRoute
+  '/call': typeof AuthenticatedCallRoute
+  '/gap': typeof AuthenticatedGapRoute
+  '/me': typeof AuthenticatedMeRoute
   '/profiles': typeof AuthenticatedProfilesRoute
+  '/week': typeof AuthenticatedWeekRoute
+  '/post/$id': typeof AuthenticatedPostIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/sign-in': typeof SignInRoute
+  '/_authenticated/call': typeof AuthenticatedCallRoute
+  '/_authenticated/gap': typeof AuthenticatedGapRoute
+  '/_authenticated/me': typeof AuthenticatedMeRoute
   '/_authenticated/profiles': typeof AuthenticatedProfilesRoute
+  '/_authenticated/week': typeof AuthenticatedWeekRoute
+  '/_authenticated/post/$id': typeof AuthenticatedPostIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/profiles'
+  fullPaths:
+    | '/'
+    | '/sign-in'
+    | '/call'
+    | '/gap'
+    | '/me'
+    | '/profiles'
+    | '/week'
+    | '/post/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/sign-in' | '/profiles'
+  to:
+    | '/'
+    | '/sign-in'
+    | '/call'
+    | '/gap'
+    | '/me'
+    | '/profiles'
+    | '/week'
+    | '/post/$id'
   id:
     | '__root__'
     | '/'
     | '/_authenticated'
     | '/sign-in'
+    | '/_authenticated/call'
+    | '/_authenticated/gap'
+    | '/_authenticated/me'
     | '/_authenticated/profiles'
+    | '/_authenticated/week'
+    | '/_authenticated/post/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -93,6 +159,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/call': {
+      id: '/_authenticated/call'
+      path: '/call'
+      fullPath: '/call'
+      preLoaderRoute: typeof AuthenticatedCallRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/gap': {
+      id: '/_authenticated/gap'
+      path: '/gap'
+      fullPath: '/gap'
+      preLoaderRoute: typeof AuthenticatedGapRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/me': {
+      id: '/_authenticated/me'
+      path: '/me'
+      fullPath: '/me'
+      preLoaderRoute: typeof AuthenticatedMeRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/profiles': {
       id: '/_authenticated/profiles'
       path: '/profiles'
@@ -100,15 +187,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedProfilesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/week': {
+      id: '/_authenticated/week'
+      path: '/week'
+      fullPath: '/week'
+      preLoaderRoute: typeof AuthenticatedWeekRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/post/$id': {
+      id: '/_authenticated/post/$id'
+      path: '/post/$id'
+      fullPath: '/post/$id'
+      preLoaderRoute: typeof AuthenticatedPostIdRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
   }
 }
 
 interface AuthenticatedRouteRouteChildren {
+  AuthenticatedCallRoute: typeof AuthenticatedCallRoute
+  AuthenticatedGapRoute: typeof AuthenticatedGapRoute
+  AuthenticatedMeRoute: typeof AuthenticatedMeRoute
   AuthenticatedProfilesRoute: typeof AuthenticatedProfilesRoute
+  AuthenticatedWeekRoute: typeof AuthenticatedWeekRoute
+  AuthenticatedPostIdRoute: typeof AuthenticatedPostIdRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
+  AuthenticatedCallRoute: AuthenticatedCallRoute,
+  AuthenticatedGapRoute: AuthenticatedGapRoute,
+  AuthenticatedMeRoute: AuthenticatedMeRoute,
   AuthenticatedProfilesRoute: AuthenticatedProfilesRoute,
+  AuthenticatedWeekRoute: AuthenticatedWeekRoute,
+  AuthenticatedPostIdRoute: AuthenticatedPostIdRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
