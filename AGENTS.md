@@ -33,3 +33,5 @@ use the editor.
 
 - Protect signed-in routes under `src/routes/_authenticated/` with `ssr: false` redirecting to `/sign-in`, because browser sessions live in local storage and server-side checks loop on reload.
 - Provision `public.profiles` rows via the `auth.users` insert trigger with per-user RLS policies so each new user gets an isolated profile row automatically.
+- Reference `public.profiles(id) ON DELETE CASCADE` for application ownership, so account deletion cascades through profiles without application foreign keys into the managed auth schema.
+- Keep database contract checks in `src/test/database-schema.sql` and execute them against the database; every returned `passed` value must be true.

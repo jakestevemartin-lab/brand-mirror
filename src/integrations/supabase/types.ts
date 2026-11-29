@@ -14,6 +14,227 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          key: string
+          updated_at: string | null
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string | null
+          value: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string | null
+          value?: Json
+        }
+        Relationships: []
+      }
+      brand: {
+        Row: {
+          call_completed_at: string | null
+          call_conversation_id: string | null
+          call_started_at: string | null
+          fields: Json
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          call_completed_at?: string | null
+          call_conversation_id?: string | null
+          call_started_at?: string | null
+          fields?: Json
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          call_completed_at?: string | null
+          call_conversation_id?: string | null
+          call_started_at?: string | null
+          fields?: Json
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "brand_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      feedback: {
+        Row: {
+          created_at: string | null
+          id: string
+          message: string
+          page: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id: string
+          message: string
+          page?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          message?: string
+          page?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "feedback_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      gap_reports: {
+        Row: {
+          created_at: string | null
+          data: Json
+          id: string
+          user_id: string
+          verdict: string
+        }
+        Insert: {
+          created_at?: string | null
+          data: Json
+          id: string
+          user_id: string
+          verdict: string
+        }
+        Update: {
+          created_at?: string | null
+          data?: Json
+          id?: string
+          user_id?: string
+          verdict?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gap_reports_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      memory_events: {
+        Row: {
+          created_at: string | null
+          id: string
+          kind: string
+          text: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id: string
+          kind: string
+          text: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          kind?: string
+          text?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "memory_events_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      posts: {
+        Row: {
+          caption: string | null
+          created_at: string | null
+          day: string
+          format: string
+          id: string
+          image_prompt: string | null
+          platform: string
+          point_of_view: string | null
+          position: number
+          reel_script: string | null
+          status: string
+          title: string
+          topic: string | null
+          updated_at: string | null
+          user_id: string
+          week_id: string
+        }
+        Insert: {
+          caption?: string | null
+          created_at?: string | null
+          day: string
+          format: string
+          id: string
+          image_prompt?: string | null
+          platform: string
+          point_of_view?: string | null
+          position: number
+          reel_script?: string | null
+          status?: string
+          title: string
+          topic?: string | null
+          updated_at?: string | null
+          user_id: string
+          week_id: string
+        }
+        Update: {
+          caption?: string | null
+          created_at?: string | null
+          day?: string
+          format?: string
+          id?: string
+          image_prompt?: string | null
+          platform?: string
+          point_of_view?: string | null
+          position?: number
+          reel_script?: string | null
+          status?: string
+          title?: string
+          topic?: string | null
+          updated_at?: string | null
+          user_id?: string
+          week_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "posts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "posts_week_id_fkey"
+            columns: ["week_id"]
+            isOneToOne: false
+            referencedRelation: "weeks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
@@ -34,6 +255,149 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      scrapes: {
+        Row: {
+          apify_run_id: string | null
+          created_at: string | null
+          error: string | null
+          id: string
+          platform: string
+          raw: Json | null
+          status: string
+          summary: Json | null
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          apify_run_id?: string | null
+          created_at?: string | null
+          error?: string | null
+          id: string
+          platform: string
+          raw?: Json | null
+          status?: string
+          summary?: Json | null
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          apify_run_id?: string | null
+          created_at?: string | null
+          error?: string | null
+          id?: string
+          platform?: string
+          raw?: Json | null
+          status?: string
+          summary?: Json | null
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scrapes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      social_accounts: {
+        Row: {
+          created_at: string | null
+          handle: string
+          id: string
+          is_role_model: boolean
+          platform: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          handle: string
+          id?: string
+          is_role_model?: boolean
+          platform: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          handle?: string
+          id?: string
+          is_role_model?: boolean
+          platform?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "social_accounts_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      usage_events: {
+        Row: {
+          created_at: string | null
+          id: string
+          kind: string
+          units: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id: string
+          kind: string
+          units?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          kind?: string
+          units?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "usage_events_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      weeks: {
+        Row: {
+          created_at: string | null
+          id: string
+          user_id: string
+          week_start: string
+        }
+        Insert: {
+          created_at?: string | null
+          id: string
+          user_id: string
+          week_start: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          user_id?: string
+          week_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "weeks_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Views: {
