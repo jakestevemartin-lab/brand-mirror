@@ -9,6 +9,39 @@ import { cn } from "@/lib/utils";
 
 export const CHARVI = "/charvi.webp";
 
+export type CharviMood = "listening" | "thinking" | "explaining" | "proud";
+export const charviPhoto = (mood: CharviMood) => `/charvi-${mood}.webp`;
+export const charviFace = (mood: CharviMood) => `/charvi-${mood}-face.webp`;
+
+/** Large portrait of Charvi for the big moments. A soft ring pulses while she is busy. */
+export function CharviPortrait({
+  mood,
+  size = 220,
+  pulse = false,
+}: {
+  mood: CharviMood;
+  size?: number;
+  pulse?: boolean;
+}) {
+  return (
+    <div className="relative" style={{ width: size, height: size }}>
+      {pulse && (
+        <div
+          className="absolute inset-0 rounded-[40px] border-2 border-[#8D919C]"
+          style={{ animation: "bm-ring 2s ease-out infinite" }}
+        />
+      )}
+      <img
+        src={charviPhoto(mood)}
+        alt="Charvi, your AI brand strategist"
+        width={size}
+        height={size}
+        className="relative h-full w-full rounded-[40px] border border-white/80 object-cover shadow-[0_30px_60px_-28px_rgba(0,0,0,0.45)]"
+      />
+    </div>
+  );
+}
+
 export function useAppState() {
   const fn = useServerFn(getAppState);
   return useQuery({ queryKey: ["app-state"], queryFn: () => fn() });
@@ -157,13 +190,7 @@ export function LightButton({
 export function Thinking({ title, lines }: { title: string; lines: string[] }) {
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-24 text-center">
-      <div className="relative flex h-[170px] w-[170px] items-center justify-center">
-        <div
-          className="absolute inset-0 rounded-full border-2 border-[#8D919C]"
-          style={{ animation: "bm-ring 2s ease-out infinite" }}
-        />
-        <img src={CHARVI} alt="Charvi" className="h-[150px] w-[150px] rounded-full object-cover" />
-      </div>
+      <CharviPortrait mood="thinking" size={200} pulse />
       <h1 className="serif text-5xl leading-tight">{title}</h1>
       <div className="flex flex-col gap-1 text-[17px] text-muted-foreground">
         {lines.map((l) => (

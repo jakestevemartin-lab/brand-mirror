@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import {
   AppHeader,
   CHARVI,
+  charviFace,
   DarkButton,
   ErrorNote,
   LightButton,
@@ -212,6 +213,20 @@ function PostPage() {
           )}
           {p.reel_script && <CopyBlock label="Reel script" text={p.reel_script} />}
         </section>
+
+        {p.status === "posted" && (
+          <section className="glass flex items-center gap-4 rounded-[22px] px-5 py-4">
+            <img
+              src={charviFace("proud")}
+              alt=""
+              className="h-14 w-14 flex-none rounded-full border border-white/80 object-cover"
+            />
+            <p className="text-[17px] leading-snug">
+              Posted. That&apos;s one more step toward how you want to be seen. I&apos;ll learn from
+              it for next week.
+            </p>
+          </section>
+        )}
 
         <section className="flex flex-wrap gap-3">
           {p.status === "posted" ? (

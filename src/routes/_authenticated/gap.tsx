@@ -6,6 +6,7 @@ import { useServerFn } from "@tanstack/react-start";
 import {
   AppHeader,
   CHARVI,
+  charviFace,
   CharviChip,
   ErrorNote,
   Page,
@@ -167,9 +168,9 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
 
         <div className="mt-3.5 flex max-w-[900px] items-end gap-4">
           <img
-            src={CHARVI}
+            src={charviFace("explaining")}
             alt="Charvi"
-            className="h-14 w-14 flex-none rounded-full object-cover shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]"
+            className="h-16 w-16 flex-none rounded-full border border-white/80 object-cover shadow-[0_6px_16px_-6px_rgba(0,0,0,0.35)]"
           />
           <div className="glass rounded-[30px_30px_30px_8px] px-9 pb-[30px] pt-7 text-left">
             <span className="label-caps mb-2.5 block">Charvi says</span>

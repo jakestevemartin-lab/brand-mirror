@@ -48,8 +48,8 @@ function Index() {
           Your story is your brand.
         </h1>
         <p className="max-w-[520px] text-xl leading-relaxed text-muted-foreground">
-          I&apos;m Charvi. Talk to me for 8 minutes and I&apos;ll show you how people see you, and
-          what to post this week.
+          I&apos;m Charvi, your AI brand strategist. Talk to me for 8 minutes and I&apos;ll show you
+          how people see you, and what to post this week.
         </p>
         <Link
           to={next}

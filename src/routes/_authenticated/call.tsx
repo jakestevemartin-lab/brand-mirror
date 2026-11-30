@@ -4,7 +4,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { ConversationProvider, useConversation } from "@elevenlabs/react";
 
-import { CHARVI, DarkButton, LightButton, Page, useAppState } from "@/components/brand/shell";
+import {
+  CharviPortrait,
+  DarkButton,
+  LightButton,
+  Page,
+  useAppState,
+} from "@/components/brand/shell";
 import { finishCall, markCallConnected, pollScrapes, startCall } from "@/lib/app.functions";
 import { brandHead } from "@/lib/route-metadata";
 
@@ -149,18 +155,15 @@ function CallPage() {
         {live ? "Live" : "About 8 minutes"}
       </span>
       <div className="flex flex-1 flex-col items-center justify-center gap-6 py-12">
-        <div className="relative flex h-[210px] w-[210px] items-center justify-center">
-          {(live || phase === "finishing" || phase === "connecting") && (
-            <div
-              className="absolute inset-0 rounded-full border-2 border-[#8D919C]"
-              style={{ animation: "bm-ring 2s ease-out infinite" }}
-            />
-          )}
-          <img
-            src={CHARVI}
-            alt="Charvi"
-            className="h-[180px] w-[180px] rounded-full object-cover shadow-[0_24px_50px_-20px_rgba(0,0,0,0.4)]"
+        <div className="flex flex-col items-center gap-3">
+          <CharviPortrait
+            mood={phase === "finishing" ? "thinking" : "listening"}
+            size={240}
+            pulse={live || phase === "finishing" || phase === "connecting"}
           />
+          <span className="text-[13px] font-medium text-muted-foreground">
+            Charvi · AI brand strategist
+          </span>
         </div>
         <h1 className="serif text-[52px] leading-tight">{title}</h1>
         <p className="max-w-[460px] text-lg leading-relaxed text-muted-foreground">{sub}</p>
