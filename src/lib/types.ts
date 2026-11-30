@@ -35,7 +35,7 @@ export type GapData = {
   sentence: string;
   todayText: string;
   wantQuote: string;
-  tiles: Array<{ label: string; text: string }>;
+  tiles: Array<{ label: string; text: string; thumb?: string; src?: string; url?: string }>;
   peers: GapPeer[];
   movesTitle: string;
   moves: GapMove[];

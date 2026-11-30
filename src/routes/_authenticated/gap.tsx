@@ -196,19 +196,48 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
             </span>
             {data.tiles.length > 0 && (
               <div className="grid grid-cols-3 gap-2.5">
-                {data.tiles.map((t) => (
-                  <div
-                    key={t.label + t.text}
-                    className="flex aspect-square flex-col justify-end gap-1 rounded-2xl border border-white/70 bg-gradient-to-br from-[#C9CCD4] to-[#8D919C] p-3 text-white"
-                  >
-                    <span className="text-[13px] font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.25)]">
-                      {t.label}
-                    </span>
-                    <span className="line-clamp-3 text-[11px] leading-tight opacity-90">
-                      {t.text}
-                    </span>
-                  </div>
-                ))}
+                {data.tiles.map((t) => {
+                  const body = (
+                    <>
+                      {t.src && (
+                        <>
+                          <img
+                            src={t.src}
+                            alt=""
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => (e.currentTarget.style.display = "none")}
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+                        </>
+                      )}
+                      <span className="relative text-[13px] font-semibold [text-shadow:0_1px_2px_rgba(0,0,0,0.25)]">
+                        {t.label}
+                      </span>
+                      <span className="relative line-clamp-3 text-[11px] leading-tight opacity-90">
+                        {t.text}
+                      </span>
+                    </>
+                  );
+                  const cls =
+                    "relative flex aspect-square flex-col justify-end gap-1 overflow-hidden rounded-2xl border border-white/70 bg-gradient-to-br from-[#C9CCD4] to-[#8D919C] p-3 text-white";
+                  return t.url ? (
+                    <a
+                      key={t.label + t.text}
+                      href={t.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cls}
+                    >
+                      {body}
+                    </a>
+                  ) : (
+                    <div key={t.label + t.text} className={cls}>
+                      {body}
+                    </div>
+                  );
+                })}
               </div>
             )}
             <p className="text-[17px] leading-relaxed text-[#3A3A3C]">{data.todayText}</p>

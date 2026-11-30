@@ -74,6 +74,21 @@ export const getAppState = createServerFn({ method: "POST" })
     const latest: Record<string, any> = {};
     for (const s of scrapes.data ?? []) if (!latest[s.platform]) latest[s.platform] = s;
 
+    // Short-lived signed links for the user's own post thumbnails (private bucket).
+    const gapData = gap.data ? (gap.data.data as unknown as GapData) : null;
+    const thumbPaths = (gapData?.tiles ?? [])
+      .map((t) => t.thumb)
+      .filter((x): x is string => typeof x === "string" && x.startsWith(`${userId}/`));
+    if (gapData && thumbPaths.length) {
+      const { data: signed } = await supabase.storage
+        .from("thumbnails")
+        .createSignedUrls(thumbPaths, 3600);
+      const byPath = new Map((signed ?? []).map((x) => [x.path, x.signedUrl]));
+      gapData.tiles = gapData.tiles.map((t) =>
+        t.thumb && byPath.get(t.thumb) ? { ...t, src: byPath.get(t.thumb)! } : t,
+      );
+    }
+
     const own = (accounts.data ?? []).filter((a) => !a.is_role_model);
     const fields = (brand.data?.fields ?? {}) as { lines?: BrandLines; name?: string };
 
@@ -92,7 +107,7 @@ export const getAppState = createServerFn({ method: "POST" })
         ? {
             id: gap.data.id,
             verdict: gap.data.verdict,
-            data: gap.data.data as unknown as GapData,
+            data: gapData!,
             created_at: gap.data.created_at,
           }
         : null,
@@ -194,7 +209,8 @@ export const pollScrapes = createServerFn({ method: "POST" })
   .handler(({ context }) =>
     safe(async () => {
       const { supabase, userId } = context;
-      const { checkRun, trimItems, startRun } = await import("@/lib/backend/apify.server");
+      const { checkRun, trimItems, startRun, saveThumbnails } =
+        await import("@/lib/backend/apify.server");
       const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE } =
         await import("@/lib/backend/ai.server");
 
@@ -213,7 +229,8 @@ export const pollScrapes = createServerFn({ method: "POST" })
           continue;
         }
         const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
-        const raw = trimItems(platform, result.items ?? []);
+        let raw = trimItems(platform, result.items ?? []);
+        if (platform === "instagram") raw = await saveThumbnails(supabase, userId, s.id, raw);
 
         let summary: any = {};
         if (platform !== "instagram_peers" && raw.length > 0) {
@@ -413,6 +430,19 @@ const POSITIONS: Record<string, [number, number]> = {
   new: [6, 90],
 };
 
+const SAFE_POST_URL = /^https:\/\/(www\.)?(instagram\.com|youtube\.com|youtu\.be|linkedin\.com)\//;
+
+/** Gives each post a short id like ig3 or yt1 so the model can point at a real post. */
+function withRefs(platform: string, raw: any): any[] {
+  const list = Array.isArray(raw) ? raw : [];
+  const prefix = platform === "instagram" ? "ig" : platform === "linkedin" ? "li" : "yt";
+  const posts = platform === "instagram" ? (list[0]?.posts ?? []) : list;
+  return posts.map((p: any, i: number) => {
+    const { image, ...rest } = p ?? {};
+    return { ref: `${prefix}${i + 1}`, ...rest, ...(platform === "youtube" ? { image } : {}) };
+  });
+}
+
 const LENS_LABELS: Record<string, string> = {
   positioning: "Positioning",
   messaging: "Message consistency",
@@ -483,8 +513,8 @@ ${JSON.stringify(fields.call ?? {}).slice(0, 6000)}
 Call summary: ${fields.summary ?? ""}
 Profile lines: ${JSON.stringify(fields.lines ?? {})}
 
-THEIR PUBLIC CONTENT (${postCount} posts found${followers ? `, ${followers} Instagram followers` : ""}):
-${JSON.stringify(own.map((s) => ({ platform: s.platform, summary: s.summary, posts: s.raw }))).slice(0, 16000)}
+THEIR PUBLIC CONTENT (${postCount} posts found${followers ? `, ${followers} Instagram followers` : ""}). Each post has a "ref" you can point to:
+${JSON.stringify(own.map((s) => ({ platform: s.platform, summary: s.summary, posts: withRefs(s.platform, s.raw) }))).slice(0, 16000)}
 
 CANDIDATE PEERS (real accounts we read; you may ONLY pick from these, never invent anyone):
 ${JSON.stringify(peersRaw.map((p) => ({ username: p.username, name: p.fullName, bio: p.bio, followers: p.followers, posts: p.posts }))).slice(0, 9000)}
@@ -519,7 +549,7 @@ Reply with JSON only, in this exact shape:
   "sentence": "Charvi's one or two sentence verdict, spoken to them as 'you', under 30 words",
   "todayText": "one sentence on what their posts say today",
   "wantQuote": "how they described what they want to be known for, close to their own words",
-  "tiles": [{"label": "post type, 2 or 3 words", "text": "short description of a real recent post"}],
+  "tiles": [{"ref": "the ref of a real post, e.g. ig3", "label": "post type, 2 or 3 words", "text": "short description of that post"}],
   "peers": [{"handle": "username from candidates", "name": "", "size": "e.g. Same audience, 12K followers", "does": "one sentence: what they post and what works for them", "diff": "one sentence: how this founder is different, so it reads as their own spot"}],
   "movesTitle": "HOW TO CLOSE IT, or HOW TO STAY THERE when verdict is none, or YOUR FIRST 3 MOVES when verdict is new",
   "moves": [{"title": "the move, under 9 words", "why": "why, tied to their own data", "how": "the exact format and approach", "example": "a ready opening line for a post", "when": "Monday | Tuesday | Wednesday | Thursday | Friday"}],
@@ -538,12 +568,30 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
         ["wide", "some", "none", "new"].includes(out.verdict) ? out.verdict : "some"
       ) as "wide" | "some" | "none" | "new";
       const [todayPos, wantPos] = POSITIONS[verdict] ?? [32, 82];
+      const refLookup = new Map<string, any>();
+      for (const s of own)
+        for (const p of withRefs(s.platform, s.raw)) {
+          const ytImage =
+            s.platform === "youtube" && /^https:\/\/i\.ytimg\.com\//.test(String(p.image ?? ""))
+              ? p.image
+              : undefined;
+          refLookup.set(p.ref, { ...p, ytImage });
+        }
       const peerLookup = new Map(peersRaw.map((p: any) => [String(p.username).toLowerCase(), p]));
       const data: GapData = {
         ...out,
         todayPos,
         wantPos,
-        tiles: (out.tiles ?? []).slice(0, 3),
+        tiles: (out.tiles ?? []).slice(0, 3).map((t: any) => {
+          const post = refLookup.get(String(t.ref ?? ""));
+          return {
+            label: String(t.label ?? ""),
+            text: String(t.text ?? ""),
+            ...(post?.thumb ? { thumb: String(post.thumb) } : {}),
+            ...(post?.ytImage ? { src: String(post.ytImage) } : {}),
+            ...(SAFE_POST_URL.test(String(post?.url ?? "")) ? { url: String(post.url) } : {}),
+          };
+        }),
         peers: (out.peers ?? [])
           .filter((p) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
           .slice(0, 3)
@@ -960,6 +1008,15 @@ export const deleteMyData = createServerFn({ method: "POST" })
         .select("call_conversation_id")
         .maybeSingle();
       if (brand?.call_conversation_id) await deleteConversation(brand.call_conversation_id);
+      // Stored files do not cascade with the account, so remove this user's thumbnails first.
+      const bucket = supabaseAdmin.storage.from("thumbnails");
+      const { data: folders } = await bucket.list(context.userId, { limit: 100 });
+      for (const f of folders ?? []) {
+        const dir = `${context.userId}/${f.name}`;
+        const { data: files } = await bucket.list(dir, { limit: 100 });
+        const paths = (files ?? []).map((x) => `${dir}/${x.name}`);
+        if (paths.length) await bucket.remove(paths);
+      }
       // Deleting the auth user removes the profile, and every table cascades from the profile.
       const { error } = await supabaseAdmin.auth.admin.deleteUser(context.userId);
       if (error) throw error;

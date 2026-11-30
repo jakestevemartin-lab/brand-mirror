@@ -114,6 +114,8 @@ export function trimItems(platform: ScrapePlatform, items: unknown[]) {
         posts: Array.isArray(it.latestPosts)
           ? it.latestPosts.slice(0, platform === "instagram" ? 12 : 4).map((p: any) => ({
               type: p?.type,
+              image: typeof p?.displayUrl === "string" ? p.displayUrl : undefined,
+              url: typeof p?.url === "string" ? p.url : undefined,
               caption: s(p?.caption, platform === "instagram" ? 300 : 160),
               likes: num(p?.likesCount),
               comments: num(p?.commentsCount),
@@ -136,6 +138,8 @@ export function trimItems(platform: ScrapePlatform, items: unknown[]) {
     }
     return {
       title: s(it.title, 160),
+      image: typeof it.thumbnailUrl === "string" ? it.thumbnailUrl : undefined,
+      url: typeof it.url === "string" ? it.url : undefined,
       views: num(it.viewCount),
       likes: num(it.likes),
       date: it.date,
@@ -144,4 +148,38 @@ export function trimItems(platform: ScrapePlatform, items: unknown[]) {
       isShort: Boolean(it.url?.includes?.("/shorts/")),
     };
   });
+}
+
+/** Instagram image links expire, so we keep a private copy per user. Path starts with the user id,
+ * which is what the storage policy checks. Failures are fine: the tile falls back to grey. */
+export async function saveThumbnails(
+  supabase: any,
+  userId: string,
+  scrapeId: string,
+  raw: any[],
+): Promise<any[]> {
+  const prof = raw[0];
+  if (!prof || !Array.isArray(prof.posts)) return raw;
+  const posts = await Promise.all(
+    prof.posts.slice(0, 12).map(async (p: any, i: number) => {
+      if (typeof p.image !== "string" || !/^https:\/\//.test(p.image)) return p;
+      try {
+        const res = await fetch(p.image, { signal: AbortSignal.timeout(8000) });
+        const type = res.headers.get("content-type") ?? "";
+        if (!res.ok || !type.startsWith("image/")) return p;
+        const bytes = await res.arrayBuffer();
+        if (bytes.byteLength > 3_000_000) return p;
+        const path = `${userId}/${scrapeId}/${i}.jpg`;
+        const { error } = await supabase.storage
+          .from("thumbnails")
+          .upload(path, bytes, { contentType: type, upsert: true });
+        if (error) return p;
+        const { image: _drop, ...rest } = p;
+        return { ...rest, thumb: path };
+      } catch {
+        return p;
+      }
+    }),
+  );
+  return [{ ...prof, posts: [...posts, ...prof.posts.slice(12)] }, ...raw.slice(1)];
 }
