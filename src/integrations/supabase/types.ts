@@ -227,11 +227,11 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "posts_week_id_fkey"
-            columns: ["week_id"]
+            foreignKeyName: "posts_week_id_user_id_fkey"
+            columns: ["week_id", "user_id"]
             isOneToOne: false
             referencedRelation: "weeks"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "user_id"]
           },
         ]
       }

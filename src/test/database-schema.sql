@@ -86,6 +86,67 @@ WITH owned(table_name, commands) AS (
     WHERE conrelid = 'public.posts'::regclass AND confrelid = 'public.weeks'::regclass
       AND contype = 'f' AND confdeltype = 'c')
   UNION ALL
+  SELECT 'weeks: unique (id, user_id) constraint', EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.weeks'::regclass AND contype = 'u'
+      AND pg_get_constraintdef(oid) = 'UNIQUE (id, user_id)')
+  UNION ALL
+  SELECT 'posts: composite (week_id, user_id) foreign key to weeks',
+    EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public.posts'::regclass AND confrelid = 'public.weeks'::regclass
+        AND contype = 'f' AND confdeltype = 'c'
+        AND pg_get_constraintdef(oid) = 'FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE')
+    AND NOT EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public.posts'::regclass AND confrelid = 'public.weeks'::regclass
+        AND contype = 'f'
+        AND pg_get_constraintdef(oid) <> 'FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE')
+  UNION ALL
+  SELECT 'profiles: no anonymous privileges',
+    NOT has_table_privilege('anon', 'public.profiles', 'SELECT')
+    AND NOT has_table_privilege('anon', 'public.profiles', 'INSERT')
+    AND NOT has_table_privilege('anon', 'public.profiles', 'UPDATE')
+    AND NOT has_table_privilege('anon', 'public.profiles', 'DELETE')
+    AND NOT has_table_privilege('anon', 'public.profiles', 'TRUNCATE')
+    AND NOT has_table_privilege('anon', 'public.profiles', 'REFERENCES')
+    AND NOT has_table_privilege('anon', 'public.profiles', 'TRIGGER')
+  UNION ALL
+  SELECT 'public tables: RLS enabled and no anonymous CRUD',
+    NOT EXISTS (
+      SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+        AND (NOT c.relrowsecurity
+          OR has_table_privilege('anon', c.oid, 'SELECT')
+          OR has_table_privilege('anon', c.oid, 'INSERT')
+          OR has_table_privilege('anon', c.oid, 'UPDATE')
+          OR has_table_privilege('anon', c.oid, 'DELETE'))
+    )
+  UNION ALL
+  SELECT 'public tables: authenticated policies scoped to auth.uid()',
+    NOT EXISTS (
+      SELECT 1 FROM pg_policies p
+      WHERE p.schemaname = 'public'
+        AND ('authenticated' = ANY(p.roles) OR 'public' = ANY(p.roles))
+        AND (
+          (p.cmd IN ('ALL', 'SELECT', 'UPDATE', 'DELETE') AND (
+            p.qual IS NULL OR NOT (
+              CASE WHEN p.tablename = 'profiles'
+                THEN (p.qual ~ 'auth\.uid\(\)\s*=\s*id\M' OR p.qual ~ '\mid\s*=\s*(\(\s*SELECT\s+)?auth\.uid\(\)')
+                ELSE (p.qual ~ 'auth\.uid\(\)\s*=\s*user_id\M' OR p.qual ~ '\muser_id\s*=\s*(\(\s*SELECT\s+)?auth\.uid\(\)')
+              END
+            )
+          ))
+          OR (p.cmd IN ('ALL', 'INSERT', 'UPDATE') AND (
+            COALESCE(p.with_check, CASE WHEN p.cmd = 'ALL' THEN p.qual END) IS NULL OR NOT (
+              CASE WHEN p.tablename = 'profiles'
+                THEN (COALESCE(p.with_check, CASE WHEN p.cmd = 'ALL' THEN p.qual END) ~ 'auth\.uid\(\)\s*=\s*id\M'
+                  OR COALESCE(p.with_check, CASE WHEN p.cmd = 'ALL' THEN p.qual END) ~ '\mid\s*=\s*(\(\s*SELECT\s+)?auth\.uid\(\)')
+                ELSE (COALESCE(p.with_check, CASE WHEN p.cmd = 'ALL' THEN p.qual END) ~ 'auth\.uid\(\)\s*=\s*user_id\M'
+                  OR COALESCE(p.with_check, CASE WHEN p.cmd = 'ALL' THEN p.qual END) ~ '\muser_id\s*=\s*(\(\s*SELECT\s+)?auth\.uid\(\)')
+              END
+            )
+          ))
+        )
+    )
+  UNION ALL
   SELECT 'app_settings: server-only with RLS',
     (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.app_settings'::regclass)
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'app_settings')
