@@ -8,7 +8,6 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { GapData, BrandLines, WeekPost } from "@/lib/types";
 import type { Database } from "@/integrations/supabase/types";
 
-const authed = () => createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]);
 
 /** Turns known errors into a clean message for the screen. */
 async function safe<T>(fn: () => Promise<T>): Promise<T> {
@@ -25,7 +24,7 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
 /* ---------------- State ---------------- */
 
-export const getAppState = authed().handler(async ({ context }) => {
+export const getAppState = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const { supabase, userId } = context;
   const [profile, accounts, brand, scrapes, gap, week, memory] = await Promise.all([
     supabase.from("profiles").select("email").eq("id", userId).maybeSingle(),
@@ -96,7 +95,7 @@ export const getAppState = authed().handler(async ({ context }) => {
 
 /* ---------------- Where you post ---------------- */
 
-export const saveAccounts = authed()
+export const saveAccounts = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
       instagram: z.string().max(200).default(""),
@@ -178,7 +177,7 @@ export const saveAccounts = authed()
   );
 
 /** Checks running profile reads, stores finished ones with a short summary. */
-export const pollScrapes = authed().handler(({ context }) =>
+export const pollScrapes = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
   safe(async () => {
     const { supabase, userId } = context;
     const { checkRun, trimItems, startRun } = await import("@/lib/backend/apify.server");
@@ -257,7 +256,7 @@ export const pollScrapes = authed().handler(({ context }) =>
 
 /* ---------------- The call ---------------- */
 
-export const startCall = authed().handler(({ context }) =>
+export const startCall = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
   safe(async () => {
     const { supabase, userId } = context;
     const { UserFacingError } = await import("@/lib/backend/ai.server");
@@ -309,7 +308,7 @@ export const startCall = authed().handler(({ context }) =>
   }),
 );
 
-export const markCallConnected = authed()
+export const markCallConnected = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(z.object({ conversationId: z.string().min(4).max(120) }))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -323,7 +322,7 @@ export const markCallConnected = authed()
   });
 
 /** After the call: waits for ElevenLabs analysis, stores what Charvi learned. */
-export const finishCall = authed().handler(({ context }) =>
+export const finishCall = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
   safe(async () => {
     const { supabase, userId } = context;
     const { getConversation } = await import("@/lib/backend/elevenlabs.server");
@@ -379,7 +378,7 @@ const POSITIONS: Record<string, [number, number]> = {
   new: [6, 90],
 };
 
-export const generateGap = authed().handler(({ context }) =>
+export const generateGap = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
   safe(async () => {
     const { supabase, userId } = context;
     const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
@@ -460,7 +459,7 @@ Exactly 3 moves, on different days. Up to 3 tiles.`;
     const verdict = (
       ["wide", "some", "none", "new"].includes(out.verdict) ? out.verdict : "some"
     ) as "wide" | "some" | "none" | "new";
-    const [todayPos, wantPos] = POSITIONS[verdict]!;
+    const [todayPos, wantPos] = (POSITIONS[verdict] ?? [32, 82]);
     const peerLookup = new Map(peersRaw.map((p: any) => [String(p.username).toLowerCase(), p]));
     const data: GapData = {
       ...out,
@@ -530,7 +529,7 @@ What Charvi has learned since (newest first, respect it): ${JSON.stringify(memor
 Platforms they use: ${platforms.join(", ") || "instagram"}. Instagram is the main one if they have it.`;
 }
 
-export const generateWeek = authed().handler(({ context }) =>
+export const generateWeek = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
   safe(async () => {
     const { supabase, userId } = context;
     const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
@@ -590,7 +589,7 @@ Reply with JSON only: an array of 5 objects shaped like ${postShape}`,
   }),
 );
 
-export const setPostStatus = authed()
+export const setPostStatus = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({ id: z.string().uuid(), status: z.enum(["ready", "posted", "skipped"]) }),
   )
@@ -616,7 +615,7 @@ export const setPostStatus = authed()
     return { ok: true };
   });
 
-export const regeneratePost = authed()
+export const regeneratePost = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(z.object({ id: z.string().uuid() }))
   .handler(({ data, context }) =>
     safe(async () => {
@@ -664,7 +663,7 @@ Write one different post for ${old.day} on a different angle, still serving the 
 
 /* ---------------- Profile ---------------- */
 
-export const updateBrandLine = authed()
+export const updateBrandLine = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
       key: z.enum(["goal", "sells", "audience", "sound", "topics", "never", "capacity", "lane"]),
@@ -687,7 +686,7 @@ export const updateBrandLine = authed()
     return { ok: true };
   });
 
-export const sendFeedback = authed()
+export const sendFeedback = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({ message: z.string().min(2).max(2000), page: z.string().max(100).optional() }),
   )
@@ -703,7 +702,7 @@ export const sendFeedback = authed()
     return { ok: true };
   });
 
-export const deleteMyData = authed().handler(({ context }) =>
+export const deleteMyData = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
   safe(async () => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { deleteConversation } = await import("@/lib/backend/elevenlabs.server");

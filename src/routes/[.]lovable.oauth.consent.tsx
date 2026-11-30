@@ -16,14 +16,15 @@ export const Route = createFileRoute("/.lovable/oauth/consent")({
     if (!data.session) throw redirect({ to: "/sign-in", search: { next: location.pathname + location.searchStr + location.hash } });
     return { email: data.session.user.email ?? "Your account" };
   },
-  loader: async ({ search }) => {
-    const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(search.authorization_id);
+  loaderDeps: ({ search }) => ({ authorizationId: search.authorization_id }),
+  loader: async ({ deps }) => {
+    const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(deps.authorizationId);
     if (error || !data) throw new Error("This connection request could not be loaded. It may have expired. Start again from your assistant.");
     if ("redirect_url" in data && data.redirect_url) throw redirect({ href: data.redirect_url });
     return data;
   },
   component: Consent,
-  errorComponent: ({ error }) => <Page><main className="mx-auto max-w-lg py-24"><h1 className="serif text-4xl">Connection unavailable</h1><p role="alert" className="mt-5 text-muted-foreground">{error.message}</p></main></Page>,
+  errorComponent: ({ error }) => <Page><main className="mx-auto max-w-lg py-24"><h1 className="serif text-4xl">Connection unavailable</h1><p role="alert" className="mt-5 text-muted-foreground">{error instanceof Error ? error.message : "Could not load this connection request."}</p></main></Page>,
 });
 
 function Consent() {

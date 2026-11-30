@@ -16,7 +16,7 @@ import {
 } from "@/lib/auth-validation";
 
 export const Route = createFileRoute("/sign-in")({
-  validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s["next"]) }),
+  validateSearch: (s: Record<string, unknown>): { next?: string } => typeof s["next"] === "string" ? { next: oauthReturnPath(s["next"]) } : {},
   head: () => ({
     meta: [
       { title: "Sign in | Brand Mirror" },
@@ -37,7 +37,7 @@ type Step = "email" | "code";
 
 function SignInPage() {
   const { next } = Route.useSearch();
-  const destination = next === "/" ? "/gap" : next;
+  const destination = !next || next === "/" ? "/gap" : next;
   const navigate = useNavigate();
   const { user, isReady } = useAuthSession();
   const [step, setStep] = useState<Step>("email");
