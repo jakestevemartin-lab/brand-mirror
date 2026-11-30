@@ -5,7 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import type { GapData, BrandLines, WeekPost } from "@/lib/types";
+import type { GapData, BrandLines, WeekPost, Story } from "@/lib/types";
 import type { Database } from "@/integrations/supabase/types";
 
 /** Turns known errors into a clean message for the screen. */
@@ -27,7 +27,7 @@ export const getAppState = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { supabase, userId } = context;
-    const [profile, accounts, brand, scrapes, gap, week, memory] = await Promise.all([
+    const [profile, accounts, brand, scrapes, gap, week, memory, stories] = await Promise.all([
       supabase.from("profiles").select("email").eq("id", userId).maybeSingle(),
       supabase.from("social_accounts").select("*").order("created_at"),
       supabase.from("brand").select("*").maybeSingle(),
@@ -53,6 +53,11 @@ export const getAppState = createServerFn({ method: "POST" })
         .select("*")
         .order("created_at", { ascending: false })
         .limit(40),
+      supabase
+        .from("story_bank")
+        .select("id, kind, text, source, created_at")
+        .order("created_at", { ascending: false })
+        .limit(100),
     ]);
 
     let posts: Database["public"]["Tables"]["posts"]["Row"][] = [];
@@ -94,6 +99,7 @@ export const getAppState = createServerFn({ method: "POST" })
       week: week.data,
       posts,
       memory: memory.data ?? [],
+      stories: (stories.data ?? []) as Story[],
       nextStep,
     };
   });
@@ -353,12 +359,27 @@ export const finishCall = createServerFn({ method: "POST" })
 
       const linesText = await askClaude({
         model: MODEL_FAST,
-        maxTokens: 900,
-        system: `You turn notes from a brand discovery call into short profile lines. ${HOUSE_STYLE}`,
-        prompt: `Data Charvi collected:\n${JSON.stringify(result.fields)}\n\nCall summary:\n${result.summary}\n\nReply with JSON only. Each value is a short phrase under 12 words, in the founder's own spirit. Use "Not discussed" if unknown.\n{"name": "first name", "goal": "", "sells": "", "audience": "", "sound": "", "topics": "", "never": "", "capacity": "", "lane": "who they are among founders, e.g. early-stage B2B SaaS founders in India"}`,
+        maxTokens: 2200,
+        system: `You turn notes from a brand discovery call into short profile lines and a bank of the founder's own stories and opinions. ${HOUSE_STYLE}`,
+        prompt: `Data Charvi collected:\n${JSON.stringify(result.fields)}\n\nCall summary:\n${result.summary}\n\nTranscript:\n${String(result.transcript ?? "").slice(0, 12000)}\n\nReply with JSON only. Each line value is a short phrase under 12 words, in the founder's own spirit. Use "Not discussed" if unknown.
+{"name": "first name", "goal": "", "sells": "", "audience": "", "sound": "", "topics": "", "never": "", "capacity": "", "lane": "who they are among founders, e.g. early-stage B2B SaaS founders in India", "stance": "the one belief they keep coming back to, in one sentence, first person", "pillars": "3 content pillars with a percentage each, e.g. Building in public 40%, Hiring opinions 30%, Client wins 30%", "stories": [{"kind": "story | opinion | win | lesson | fact", "text": "one specific thing they actually said, under 35 words, first person"}]}
+Stories: only things the founder really said on the call: real moments, opinions they hold, wins with numbers, lessons, facts about their business. Up to 12. Never invent. Empty list if none.`,
       });
-      const lines = parseJson<BrandLines & { name?: string }>(linesText);
-      const { name, ...rest } = lines;
+      const lines = parseJson<
+        BrandLines & { name?: string; stories?: Array<{ kind: string; text: string }> }
+      >(linesText);
+      const { name, stories, ...rest } = lines;
+      const KINDS = ["story", "opinion", "win", "lesson", "fact"];
+      const bank = (Array.isArray(stories) ? stories : [])
+        .filter((x) => x && typeof x.text === "string" && x.text.trim().length > 3)
+        .slice(0, 12)
+        .map((x) => ({
+          user_id: userId,
+          kind: (KINDS.includes(x.kind) ? x.kind : "story") as Story["kind"],
+          text: x.text.trim().slice(0, 400),
+          source: "call" as const,
+        }));
+      if (bank.length) await supabase.from("story_bank").insert(bank);
 
       await supabase
         .from("brand")
@@ -391,6 +412,30 @@ const POSITIONS: Record<string, [number, number]> = {
   none: [47, 53],
   new: [6, 90],
 };
+
+const LENS_LABELS: Record<string, string> = {
+  positioning: "Positioning",
+  messaging: "Message consistency",
+  voice: "Voice",
+  audience: "Audience fit",
+  differentiation: "Stands apart",
+  format: "Format and pace",
+};
+
+function buildAudit(raw: unknown): GapData["audit"] {
+  if (!Array.isArray(raw)) return undefined;
+  const lenses = Object.keys(LENS_LABELS).map((key) => {
+    const found = raw.find((x: any) => x?.key === key) as any;
+    const score = Math.min(5, Math.max(1, Math.round(Number(found?.score) || 1)));
+    return {
+      key,
+      label: LENS_LABELS[key]!,
+      score,
+      evidence: String(found?.evidence ?? "Not enough to judge yet.").slice(0, 300),
+    };
+  });
+  return { total: lenses.reduce((a, l) => a + l.score, 0), lenses };
+}
 
 export const generateGap = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -426,6 +471,10 @@ export const generateGap = createServerFn({ method: "POST" })
         return n + raw.length;
       }, 0);
 
+      const { postLog, AUDIT_LENSES, PLATFORM_RULES, STANCE_RULES } =
+        await import("@/lib/backend/playbook.server");
+      const log = postLog(own);
+      const { data: stories } = await supabase.from("story_bank").select("kind, text").limit(30);
       const myFollowers = own.find((s) => s.platform === "instagram")?.raw as any[] | undefined;
       const followers = myFollowers?.[0]?.followers;
 
@@ -441,6 +490,18 @@ CANDIDATE PEERS (real accounts we read; you may ONLY pick from these, never inve
 ${JSON.stringify(peersRaw.map((p) => ({ username: p.username, name: p.fullName, bio: p.bio, followers: p.followers, posts: p.posts }))).slice(0, 9000)}
 
 Their own accounts: ${JSON.stringify(accounts ?? [])}
+
+NUMBERS WE COMPUTED FROM THEIR POSTS (engagement rate is likes plus comments over followers; trust these, do not recompute):
+${JSON.stringify(log)}
+
+THEIR STORY BANK (things they said on the call):
+${JSON.stringify(stories ?? [])}
+
+${PLATFORM_RULES}
+
+${STANCE_RULES}
+
+${AUDIT_LENSES}
 
 TASK. Compare how they want to be seen (from the call) with how their public posts make them look today. Be honest. If there is no real gap, say so: verdict "none". If they have almost no posts (under 3), verdict "new". Otherwise "wide" or "some".
 
@@ -461,9 +522,10 @@ Reply with JSON only, in this exact shape:
   "tiles": [{"label": "post type, 2 or 3 words", "text": "short description of a real recent post"}],
   "peers": [{"handle": "username from candidates", "name": "", "size": "e.g. Same audience, 12K followers", "does": "one sentence: what they post and what works for them", "diff": "one sentence: how this founder is different, so it reads as their own spot"}],
   "movesTitle": "HOW TO CLOSE IT, or HOW TO STAY THERE when verdict is none, or YOUR FIRST 3 MOVES when verdict is new",
-  "moves": [{"title": "the move, under 9 words", "why": "why, tied to their own data", "how": "the exact format and approach", "example": "a ready opening line for a post", "when": "Monday | Tuesday | Wednesday | Thursday | Friday"}]
+  "moves": [{"title": "the move, under 9 words", "why": "why, tied to their own data", "how": "the exact format and approach", "example": "a ready opening line for a post", "when": "Monday | Tuesday | Wednesday | Thursday | Friday"}],
+  "audit": [{"key": "positioning | messaging | voice | audience | differentiation | format", "score": 1, "evidence": "one sentence citing a real post or number"}]
 }
-Exactly 3 moves, on different days. Up to 3 tiles.`;
+Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in that order. If they have under 3 posts, score what you can from the call and say so in the evidence. Use the computed numbers in "why" where they help.`;
 
       const text = await askClaude({
         model: MODEL_SMART,
@@ -495,6 +557,7 @@ Exactly 3 moves, on different days. Up to 3 tiles.`;
             };
           }),
         moves: (out.moves ?? []).slice(0, 3),
+        audit: buildAudit((out as any).audit),
       };
 
       const { error } = await supabase
@@ -516,33 +579,62 @@ Exactly 3 moves, on different days. Up to 3 tiles.`;
 
 /* ---------------- The week ---------------- */
 
-const postShape = `{"day": "Mon", "platform": "instagram | linkedin | youtube", "format": "e.g. Carousel, Reel, Text post, Short", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise"}`;
+const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "e.g. Carousel, Reel, Text post, Short", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise"}`;
 
 async function weekContext(supabase: any) {
-  const [{ data: brand }, { data: gap }, { data: memory }, { data: accounts }, { data: scrapes }] =
-    await Promise.all([
-      supabase.from("brand").select("fields").maybeSingle(),
-      supabase
-        .from("gap_reports")
-        .select("data, verdict")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabase
-        .from("memory_events")
-        .select("kind, text, created_at")
-        .order("created_at", { ascending: false })
-        .limit(25),
-      supabase.from("social_accounts").select("platform").eq("is_role_model", false),
-      supabase.from("scrapes").select("platform, summary").eq("status", "done"),
-    ]);
+  const { PLATFORM_RULES, STANCE_RULES, RESPONSE_PLAYS, CRAFT_RULES, nicheTopPosts } =
+    await import("@/lib/backend/playbook.server");
+  const [
+    { data: brand },
+    { data: gap },
+    { data: memory },
+    { data: accounts },
+    { data: scrapes },
+    { data: stories },
+    { data: recent },
+  ] = await Promise.all([
+    supabase.from("brand").select("fields").maybeSingle(),
+    supabase
+      .from("gap_reports")
+      .select("data, verdict")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+    supabase
+      .from("memory_events")
+      .select("kind, text, created_at")
+      .order("created_at", { ascending: false })
+      .limit(25),
+    supabase.from("social_accounts").select("platform").eq("is_role_model", false),
+    supabase.from("scrapes").select("platform, summary, raw").eq("status", "done"),
+    supabase.from("story_bank").select("kind, text, source").order("created_at").limit(60),
+    supabase
+      .from("posts")
+      .select("title, format, platform, pillar, play, status")
+      .order("created_at", { ascending: false })
+      .limit(30),
+  ]);
+  const peersRaw = (scrapes ?? [])
+    .filter((s: any) => s.platform === "instagram_peers")
+    .flatMap((s: any) => (s.raw as any[]) ?? []);
   const platforms = [...new Set((accounts ?? []).map((a: any) => a.platform))];
   return `Profile lines: ${JSON.stringify(brand?.fields?.lines ?? {})}
 From the call: ${JSON.stringify(brand?.fields?.call ?? {}).slice(0, 5000)}
 Brand gap (${gap?.verdict}): ${JSON.stringify(gap?.data ?? {}).slice(0, 5000)}
 How their content reads today: ${JSON.stringify((scrapes ?? []).filter((s: any) => s.platform !== "instagram_peers").map((s: any) => ({ platform: s.platform, ...s.summary })))}
+Their story bank (their own words; the only stories, numbers and wins you may use): ${JSON.stringify(stories ?? [])}
+Recent posts Charvi wrote and what they did with them (posted, skipped, ready): ${JSON.stringify(recent ?? [])}
 What Charvi has learned since (newest first, respect it): ${JSON.stringify(memory ?? [])}
-Platforms they use: ${platforms.join(", ") || "instagram"}. Instagram is the main one if they have it.`;
+Niche standard, the best recent posts from people in their lane, ranked by engagement per follower: ${JSON.stringify(nicheTopPosts(peersRaw))}
+Platforms they use: ${platforms.join(", ") || "instagram"}. Instagram is the main one if they have it.
+
+${PLATFORM_RULES}
+
+${STANCE_RULES}
+
+${RESPONSE_PLAYS}
+
+${CRAFT_RULES}`;
 }
 
 export const generateWeek = createServerFn({ method: "POST" })
@@ -560,15 +652,26 @@ export const generateWeek = createServerFn({ method: "POST" })
       if (!count) throw new UserFacingError("Your brand gap comes first. Then the week.");
       await spendAllowance(userId, "week");
 
+      const { stageFor } = await import("@/lib/backend/playbook.server");
+      const [{ count: weeksBefore }, { count: postedCount }] = await Promise.all([
+        supabase.from("weeks").select("id", { count: "exact", head: true }),
+        supabase.from("posts").select("id", { count: "exact", head: true }).eq("status", "posted"),
+      ]);
+      const stage = stageFor(weeksBefore ?? 0, postedCount ?? 0);
+
       const text = await askClaude({
         model: MODEL_SMART,
         maxTokens: 7000,
         system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
         prompt: `${await weekContext(supabase)}
 
-Write a 5-post plan for Monday to Friday that puts the 3 moves from the brand gap into practice, on the days the moves name. Mix formats. Each post has one clear point of view. If a person in their lane posted something worth responding to, one post may reply to it, always crediting them by name.
+Write a 5-post plan for Monday to Friday that puts the 3 moves from the brand gap into practice, on the days the moves name.
 
-Reply with JSON only: an array of 5 objects shaped like ${postShape}`,
+HOW TO CHOOSE. First think of 10 candidate posts. Each needs a topic (from their pillars), an angle (one of the plays) and proof (from the story bank or their data). Score each 1 to 5 on: fit with their stance and goal, evidence available, niche signal (similar posts work in their lane), freshness (not a repeat of recent posts), and taste (matches their voice and what they never post). Pick the best 5 with these rules: at least 2 formats, all 3 pillars covered, at least 1 post states the core stance outright, at most 1 'your take' response to a peer post (credit them by name), nothing similar to a post they skipped.
+Stage mix for this founder: ${stage.mix}.
+If a post lacks proof, use a play that does not need it (reframe, so_what, translate, steelman, zoom) or set story_question.
+
+Reply with JSON only: an array of the 5 chosen objects shaped like ${postShape}`,
       });
       const posts = parseJson<WeekPost[]>(text).slice(0, 5);
 
@@ -594,6 +697,10 @@ Reply with JSON only: an array of 5 objects shaped like ${postShape}`,
           caption: p.caption,
           image_prompt: p.image_prompt || null,
           reel_script: p.reel_script || null,
+          pillar: p.pillar || null,
+          play: p.play || null,
+          why: p.why || null,
+          story_question: p.story_question || null,
         })),
       );
       if (postsError) throw postsError;
@@ -668,6 +775,11 @@ Write one different post for ${old.day} on a different angle, still serving the 
           caption: p.caption,
           image_prompt: p.image_prompt || null,
           reel_script: p.reel_script || null,
+          pillar: p.pillar || null,
+          play: p.play || null,
+          why: p.why || null,
+          story_question: p.story_question || null,
+          story_answer: null,
           status: "ready",
         })
         .eq("id", data.id);
@@ -687,7 +799,18 @@ export const updateBrandLine = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
-      key: z.enum(["goal", "sells", "audience", "sound", "topics", "never", "capacity", "lane"]),
+      key: z.enum([
+        "goal",
+        "sells",
+        "audience",
+        "sound",
+        "topics",
+        "never",
+        "capacity",
+        "lane",
+        "stance",
+        "pillars",
+      ]),
       value: z.string().min(1).max(300),
     }),
   )
@@ -704,6 +827,108 @@ export const updateBrandLine = createServerFn({ method: "POST" })
       kind: "edit",
       text: old ? `You changed "${old}" to "${data.value}".` : `You added "${data.value}".`,
     });
+    return { ok: true };
+  });
+
+/** Founder answers Charvi's one-line question on a post: saved to the story bank, post rewritten with it. */
+export const answerStory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.string().uuid(), answer: z.string().min(3).max(1200) }))
+  .handler(({ data, context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE } =
+        await import("@/lib/backend/ai.server");
+      const { spendAllowance } = await import("@/lib/backend/limits.server");
+      await spendAllowance(userId, "regenerate");
+
+      const { data: old } = await supabase.from("posts").select("*").eq("id", data.id).single();
+      if (!old) throw new Error("Post not found");
+
+      await supabase.from("story_bank").insert({
+        user_id: userId,
+        kind: "story",
+        text: data.answer.trim(),
+        source: "question",
+      });
+
+      const text = await askClaude({
+        model: MODEL_SMART,
+        maxTokens: 2500,
+        system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
+        prompt: `${await weekContext(supabase)}
+
+Here is a post you wrote: ${JSON.stringify({ title: old.title, format: old.format, platform: old.platform, topic: old.topic, point_of_view: old.point_of_view, caption: old.caption, image_prompt: old.image_prompt, reel_script: old.reel_script, pillar: old.pillar, play: old.play })}
+You asked them: "${old.story_question ?? ""}"
+They answered: "${data.answer}"
+Rewrite the post so their answer is the proof at its heart. Keep the same day, platform and format. Use only what they said; do not add details. Set story_question to an empty string. Reply with JSON only shaped like ${postShape}`,
+      });
+      const p = parseJson<WeekPost>(text);
+      await supabase
+        .from("posts")
+        .update({
+          title: p.title || old.title,
+          topic: p.topic || old.topic,
+          point_of_view: p.point_of_view || old.point_of_view,
+          caption: p.caption || old.caption,
+          image_prompt: p.image_prompt || old.image_prompt,
+          reel_script: p.reel_script || old.reel_script,
+          why: p.why || old.why,
+          story_question: null,
+          story_answer: data.answer.trim(),
+        })
+        .eq("id", data.id);
+      await supabase.from("memory_events").insert({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        kind: "story",
+        text: `You shared a story for "${old.title}". Charvi saved it for future posts.`,
+      });
+      return { ok: true };
+    }),
+  );
+
+export const addStory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    z.object({
+      kind: z.enum(["story", "opinion", "win", "lesson", "fact"]),
+      text: z.string().min(3).max(600),
+    }),
+  )
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { error } = await supabase
+      .from("story_bank")
+      .insert({ user_id: userId, kind: data.kind, text: data.text.trim(), source: "edit" });
+    if (error) throw new Error("Could not save. Please try again.");
+    return { ok: true };
+  });
+
+/** Removing a memory means it is never used again. RLS keeps each user to their own rows. */
+export const deleteStory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("story_bank")
+      .delete()
+      .eq("id", data.id)
+      .eq("user_id", context.userId);
+    if (error) throw new Error("Could not remove. Please try again.");
+    return { ok: true };
+  });
+
+export const deleteMemory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(z.object({ id: z.string().uuid() }))
+  .handler(async ({ data, context }) => {
+    const { error } = await context.supabase
+      .from("memory_events")
+      .delete()
+      .eq("id", data.id)
+      .eq("user_id", context.userId);
+    if (error) throw new Error("Could not remove. Please try again.");
     return { ok: true };
   });
 

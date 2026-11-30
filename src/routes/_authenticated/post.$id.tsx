@@ -7,17 +7,19 @@ import { toast } from "sonner";
 
 import {
   AppHeader,
+  CHARVI,
   DarkButton,
   ErrorNote,
   LightButton,
   Page,
   useAppState,
 } from "@/components/brand/shell";
-import { regeneratePost, setPostStatus } from "@/lib/app.functions";
+import { answerStory, regeneratePost, setPostStatus } from "@/lib/app.functions";
 import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/post/$id")({
-  head: () => brandHead("One post", "Review your saved post caption and creative brief in Brand Mirror."),
+  head: () =>
+    brandHead("One post", "Review your saved post caption and creative brief in Brand Mirror."),
   component: PostPage,
 });
 
@@ -42,6 +44,60 @@ function CopyBlock({ label, text, hint }: { label: string; text: string; hint?: 
       <p className="whitespace-pre-line text-base leading-relaxed text-[#3A3A3C]">{text}</p>
       {hint && <span className="text-[13px] text-[#6E6E73]">{hint}</span>}
     </div>
+  );
+}
+
+const PLAY_LABELS: Record<string, string> = {
+  agree_extend: "Agree and extend",
+  disagree: "Respectful disagreement",
+  reframe: "Reframe",
+  so_what: "What it means for you",
+  proof: "Proof from experience",
+  steelman: "Steelman",
+  zoom: "Zoom in or out",
+  translate: "Translate",
+  stance: "Your stance",
+};
+
+function StoryQuestion({ id, question }: { id: string; question: string }) {
+  const qc = useQueryClient();
+  const fn = useServerFn(answerStory);
+  const [answer, setAnswer] = useState("");
+  const save = useMutation({
+    mutationFn: () => fn({ data: { id, answer } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["app-state"] });
+      toast.success("Saved. Charvi rewrote the post with your story.");
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  return (
+    <section className="glass flex flex-col gap-4 rounded-[22px] px-6 py-[22px]">
+      <div className="flex items-start gap-3">
+        <img src={CHARVI} alt="" className="h-9 w-9 shrink-0 rounded-full object-cover" />
+        <div className="flex flex-col gap-1">
+          <span className="text-[13px] font-medium text-[#6E6E73]">
+            Charvi has one question. It makes this post yours.
+          </span>
+          <p className="text-[19px] leading-snug">{question}</p>
+        </div>
+      </div>
+      <textarea
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+        rows={3}
+        maxLength={1200}
+        placeholder="A line or two is enough."
+        className="glass-field rounded-xl px-4 py-3 text-[16px] outline-none"
+      />
+      <DarkButton
+        className="self-start px-6"
+        disabled={answer.trim().length < 3 || save.isPending}
+        onClick={() => save.mutate()}
+      >
+        {save.isPending ? "Rewriting..." : "Use my story"}
+      </DarkButton>
+    </section>
   );
 }
 
@@ -103,7 +159,32 @@ function PostPage() {
             {p.day} · {p.platform} {p.format}
           </span>
           <h1 className="serif text-[56px] leading-[1.05] tracking-[-0.02em]">{p.title}</h1>
+          {(p.pillar || p.play) && (
+            <div className="flex flex-wrap gap-2">
+              {p.pillar && (
+                <span className="glass rounded-full px-3 py-1 text-[13px] font-medium">
+                  {p.pillar}
+                </span>
+              )}
+              {p.play && (
+                <span className="glass rounded-full px-3 py-1 text-[13px] font-medium">
+                  {PLAY_LABELS[p.play] ?? p.play}
+                </span>
+              )}
+            </div>
+          )}
         </section>
+
+        {p.why && (
+          <section className="flex flex-col gap-2">
+            <h2 className="font-sans text-sm font-semibold text-[#6E6E73]">Why this post</h2>
+            <p className="text-[19px] leading-relaxed">{p.why}</p>
+          </section>
+        )}
+
+        {p.story_question && !p.story_answer && (
+          <StoryQuestion key={p.id + p.story_question} id={p.id} question={p.story_question} />
+        )}
 
         {p.topic && (
           <section className="flex flex-col gap-2">

@@ -17,7 +17,11 @@ import type { GapData } from "@/lib/types";
 import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/gap")({
-  head: () => brandHead("Your brand gap", "Your personal brand gap and suggested next moves in Brand Mirror."),
+  head: () =>
+    brandHead(
+      "Your brand gap",
+      "Your personal brand gap and suggested next moves in Brand Mirror.",
+    ),
   component: GapPage,
 });
 
@@ -218,6 +222,34 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
             </div>
           </div>
         </div>
+        {data.audit && (
+          <div className="glass flex flex-col gap-5 rounded-[28px] p-8">
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="text-base font-semibold">Your brand score</span>
+              <span className="serif text-[44px] leading-none">
+                {data.audit.total}
+                <span className="text-[22px] text-[#6E6E73]">/30</span>
+              </span>
+            </div>
+            <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
+              {data.audit.lenses.map((l) => (
+                <div key={l.key} className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-[15px] font-medium">{l.label}</span>
+                    <span className="text-[14px] text-[#6E6E73]">{l.score}/5</span>
+                  </div>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-black/[0.08]">
+                    <div
+                      className="h-full rounded-full bg-[#48484A]"
+                      style={{ width: `${(l.score / 5) * 100}%` }}
+                    />
+                  </div>
+                  <p className="text-[14px] leading-snug text-[#6E6E73]">{l.evidence}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* People in your lane */}

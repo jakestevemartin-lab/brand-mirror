@@ -7,6 +7,8 @@ export type BrandLines = {
   never?: string;
   capacity?: string;
   lane?: string;
+  stance?: string;
+  pillars?: string;
 };
 
 export type GapPeer = {
@@ -37,7 +39,10 @@ export type GapData = {
   peers: GapPeer[];
   movesTitle: string;
   moves: GapMove[];
+  audit?: { total: number; lenses: GapLens[] } | undefined;
 };
+
+export type GapLens = { key: string; label: string; score: number; evidence: string };
 
 export type WeekPost = {
   day?: string;
@@ -49,6 +54,18 @@ export type WeekPost = {
   caption: string;
   image_prompt?: string;
   reel_script?: string;
+  pillar?: string;
+  play?: string;
+  why?: string;
+  story_question?: string;
+};
+
+export type Story = {
+  id: string;
+  kind: "story" | "opinion" | "win" | "lesson" | "fact";
+  text: string;
+  source: "call" | "question" | "edit";
+  created_at: string | null;
 };
 
 export const LINE_LABELS: Record<keyof BrandLines, string> = {
@@ -60,4 +77,6 @@ export const LINE_LABELS: Record<keyof BrandLines, string> = {
   never: "What you'll never post",
   capacity: "How much you can post",
   lane: "Your lane",
+  stance: "Your core stance",
+  pillars: "Your content pillars",
 };

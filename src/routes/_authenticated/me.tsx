@@ -7,9 +7,15 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { AppHeader, CHARVI, LightButton, Page, useAppState } from "@/components/brand/shell";
-import { deleteMyData, updateBrandLine } from "@/lib/app.functions";
+import {
+  addStory,
+  deleteMemory,
+  deleteMyData,
+  deleteStory,
+  updateBrandLine,
+} from "@/lib/app.functions";
 import { useAuthSession } from "@/lib/auth-context";
-import { LINE_LABELS, type BrandLines } from "@/lib/types";
+import { LINE_LABELS, type BrandLines, type Story } from "@/lib/types";
 import { supabase } from "@/integrations/supabase/client";
 import { useWebMCP } from "use-webmcp-tool";
 import { runWebMCPTool } from "@/lib/webmcp-telemetry";
@@ -20,7 +26,8 @@ type Tab = (typeof tabs)[number];
 
 export const Route = createFileRoute("/_authenticated/me")({
   validateSearch: z.object({ tab: z.enum(tabs).optional() }),
-  head: () => brandHead("My brand", "Your saved brand lines, memories and account in Brand Mirror."),
+  head: () =>
+    brandHead("My brand", "Your saved brand lines, memories and account in Brand Mirror."),
   component: MePage,
 });
 
@@ -55,22 +62,45 @@ function MePage() {
     description: "Read only the brand lines or memories currently shown on the My brand page.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, untrustedContentHint: true },
-    execute: () => runWebMCPTool("read_brand_view", () => {
-      if (state.error) throw new Error("This view could not be loaded. Please try again.");
-      if (!s) return "Your brand is loading.";
-      if (tab === "brand") return s.lines ? Object.entries(LINE_LABELS).map(([key, label]) => `${label}: ${s.lines?.[key as keyof BrandLines] || "Not set"}`).join("\n") : "No brand lines saved yet.";
-      if (tab === "memory") return s.memory.length ? s.memory.map(m => `${m.id}: ${m.text}`).join("\n") : "No memories shown.";
-      return "Account view is open.";
-    }),
+    execute: () =>
+      runWebMCPTool("read_brand_view", () => {
+        if (state.error) throw new Error("This view could not be loaded. Please try again.");
+        if (!s) return "Your brand is loading.";
+        if (tab === "brand")
+          return s.lines
+            ? Object.entries(LINE_LABELS)
+                .map(
+                  ([key, label]) => `${label}: ${s.lines?.[key as keyof BrandLines] || "Not set"}`,
+                )
+                .join("\n")
+            : "No brand lines saved yet.";
+        if (tab === "memory")
+          return s.memory.length || s.stories.length
+            ? [
+                ...s.stories.map((m) => `${m.kind}: ${m.text}`),
+                ...s.memory.map((m) => `${m.id}: ${m.text}`),
+              ].join("\n")
+            : "No memories shown.";
+        return "Account view is open.";
+      }),
   });
   useWebMCP({
     name: "open_brand_tab",
-    description: "Open the brand, memory or account tab on the My brand page without changing saved data.",
-    inputSchema: { type: "object", properties: { tab: { type: "string", enum: ["brand", "memory", "account"], description: "Tab to open." } }, required: ["tab"], additionalProperties: false },
-    execute: ({ tab: next }: { tab: Tab }) => runWebMCPTool("open_brand_tab", async () => {
-      await changeTab(next);
-      return "Tab opened.";
-    }),
+    description:
+      "Open the brand, memory or account tab on the My brand page without changing saved data.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tab: { type: "string", enum: ["brand", "memory", "account"], description: "Tab to open." },
+      },
+      required: ["tab"],
+      additionalProperties: false,
+    },
+    execute: ({ tab: next }: { tab: Tab }) =>
+      runWebMCPTool("open_brand_tab", async () => {
+        await changeTab(next);
+        return "Tab opened.";
+      }),
   });
 
   return (
@@ -100,7 +130,7 @@ function MePage() {
           </div>
         )}
         {s && tab === "brand" && <BrandTab lines={s.lines} />}
-        {s && tab === "memory" && <MemoryTab memory={s.memory} />}
+        {s && tab === "memory" && <MemoryTab memory={s.memory} stories={s.stories} />}
         {s && tab === "account" && <AccountTab email={s.email} />}
       </main>
     </Page>
@@ -187,34 +217,163 @@ function BrandTab({ lines }: { lines: BrandLines | null }) {
   );
 }
 
+const KIND_LABELS: Record<Story["kind"], string> = {
+  story: "Story",
+  opinion: "Opinion",
+  win: "Win",
+  lesson: "Lesson",
+  fact: "Fact",
+};
+
+function RemoveButton({ onClick, busy }: { onClick: () => void; busy: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      className="cursor-pointer text-[14px] text-[#6E6E73] hover:text-[#1D1D1F] disabled:opacity-50"
+    >
+      Remove
+    </button>
+  );
+}
+
 function MemoryTab({
   memory,
+  stories,
 }: {
   memory: Array<{ id: string; text: string; created_at: string | null }>;
+  stories: Story[];
 }) {
-  if (!memory.length)
-    return (
-      <div className="glass rounded-[28px] p-7">
-        Nothing yet. Post, skip or edit something and I&apos;ll remember it.
-      </div>
-    );
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: ["app-state"] });
+  const delStoryFn = useServerFn(deleteStory);
+  const delMemoryFn = useServerFn(deleteMemory);
+  const addFn = useServerFn(addStory);
+  const [kind, setKind] = useState<Story["kind"]>("story");
+  const [text, setText] = useState("");
+
+  const delStory = useMutation({
+    mutationFn: (id: string) => delStoryFn({ data: { id } }),
+    onSuccess: () => void refresh(),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const delMemory = useMutation({
+    mutationFn: (id: string) => delMemoryFn({ data: { id } }),
+    onSuccess: () => void refresh(),
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const add = useMutation({
+    mutationFn: () => addFn({ data: { kind, text } }),
+    onSuccess: () => {
+      setText("");
+      void refresh();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   return (
-    <ol className="flex flex-col">
-      {memory.map((m, i) => (
-        <li key={m.id} className="relative flex gap-4 pb-6 pl-1">
-          {i < memory.length - 1 && (
-            <span className="absolute left-[7px] top-4 h-full w-px bg-black/15" />
-          )}
-          <span className="mt-1.5 h-3 w-3 flex-none rounded-full bg-[#48484A]" />
-          <div className="flex flex-col gap-1">
-            <span className="text-[13px] text-[#6E6E73]">
-              {m.created_at ? format(new Date(m.created_at), "d MMM") : ""}
-            </span>
-            <span className="text-[17px] leading-snug">{m.text}</span>
+    <div className="flex flex-col gap-10">
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="serif text-[34px] leading-none">Your stories</h2>
+          <p className="text-[15px] text-[#6E6E73]">
+            Real moments, opinions and wins from you. I only use these as proof in your posts, never
+            anything made up.
+          </p>
+        </div>
+        <div className="glass flex flex-col gap-3 rounded-[24px] px-6 py-5">
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(KIND_LABELS) as Story["kind"][]).map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setKind(k)}
+                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-[14px] font-medium ${kind === k ? "bg-white/90 shadow-[0_1px_3px_rgba(0,0,0,0.08)]" : "glass"}`}
+              >
+                {KIND_LABELS[k]}
+              </button>
+            ))}
           </div>
-        </li>
-      ))}
-    </ol>
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={2}
+            maxLength={600}
+            placeholder="Add something I should know. A line or two is enough."
+            className="glass-field rounded-xl px-4 py-3 text-[16px] outline-none"
+          />
+          <button
+            type="button"
+            disabled={text.trim().length < 3 || add.isPending}
+            onClick={() => add.mutate()}
+            className="btn-dark h-11 cursor-pointer self-start rounded-full px-6 text-[15px] font-semibold disabled:opacity-40"
+          >
+            {add.isPending ? "Saving..." : "Add to memory"}
+          </button>
+        </div>
+        {stories.length === 0 ? (
+          <p className="text-[15px] text-[#6E6E73]">
+            Nothing yet. Your call with Charvi and your answers to her questions land here.
+          </p>
+        ) : (
+          <ul className="glass rounded-[24px] px-6 py-1">
+            {stories.map((st, i) => (
+              <li
+                key={st.id}
+                className={`flex items-start gap-4 py-4 ${i < stories.length - 1 ? "border-b border-black/[0.08]" : ""}`}
+              >
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-[13px] font-medium text-[#6E6E73]">
+                    {KIND_LABELS[st.kind] ?? "Story"}
+                    {st.source === "call"
+                      ? " · from your call"
+                      : st.source === "question"
+                        ? " · you answered"
+                        : " · you added"}
+                  </span>
+                  <span className="text-[17px] leading-snug">{st.text}</span>
+                </div>
+                <RemoveButton busy={delStory.isPending} onClick={() => delStory.mutate(st.id)} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className="serif text-[34px] leading-none">What I&apos;ve learned</h2>
+          <p className="text-[15px] text-[#6E6E73]">
+            What you post, skip and change shapes next week. Remove anything you don&apos;t want me
+            to use.
+          </p>
+        </div>
+        {memory.length === 0 ? (
+          <p className="text-[15px] text-[#6E6E73]">
+            Nothing yet. Post, skip or edit something and I&apos;ll remember it.
+          </p>
+        ) : (
+          <ol className="flex flex-col">
+            {memory.map((m, i) => (
+              <li key={m.id} className="relative flex gap-4 pb-6 pl-1">
+                {i < memory.length - 1 && (
+                  <span className="absolute left-[7px] top-4 h-full w-px bg-black/15" />
+                )}
+                <span className="mt-1.5 h-3 w-3 flex-none rounded-full bg-[#48484A]" />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-[13px] text-[#6E6E73]">
+                    {m.created_at ? format(new Date(m.created_at), "d MMM") : ""}
+                  </span>
+                  <span className="text-[17px] leading-snug">{m.text}</span>
+                </div>
+                <RemoveButton busy={delMemory.isPending} onClick={() => delMemory.mutate(m.id)} />
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+    </div>
   );
 }
 

@@ -115,7 +115,13 @@ function WeekPage() {
                 <span className="serif text-[22px] leading-tight">{p.title}</span>
                 <span className="text-sm capitalize text-[#6E6E73]">
                   {p.platform} · {p.format}
+                  {p.pillar ? ` · ${p.pillar}` : ""}
                 </span>
+                {p.story_question && !p.story_answer && (
+                  <span className="text-[13px] font-medium text-[#3A3A3C]">
+                    Charvi has one question for you
+                  </span>
+                )}
               </div>
               <span
                 className={`flex-none text-[13px] font-semibold ${p.status === "posted" ? "text-[#2E7D4F]" : p.status === "skipped" ? "text-[#A1A1A6]" : ""}`}
