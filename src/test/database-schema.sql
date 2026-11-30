@@ -2,6 +2,7 @@
 -- Each row is a separate test; every passed value must be true.
 WITH owned(table_name, commands) AS (
   VALUES ('social_accounts', ARRAY['SELECT','INSERT','UPDATE','DELETE']),
+    ('story_bank', ARRAY['SELECT','INSERT','UPDATE','DELETE']),
     ('brand', ARRAY['SELECT','INSERT','UPDATE','DELETE']),
     ('scrapes', ARRAY['SELECT','INSERT','UPDATE','DELETE']),
     ('gap_reports', ARRAY['SELECT','INSERT','UPDATE','DELETE']),
@@ -99,6 +100,26 @@ WITH owned(table_name, commands) AS (
       WHERE conrelid = 'public.posts'::regclass AND confrelid = 'public.weeks'::regclass
         AND contype = 'f'
         AND pg_get_constraintdef(oid) <> 'FOREIGN KEY (week_id, user_id) REFERENCES weeks(id, user_id) ON DELETE CASCADE')
+  UNION ALL
+  SELECT 'story_bank: kind values', EXISTS (SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.story_bank'::regclass AND contype = 'c'
+      AND pg_get_constraintdef(oid) LIKE '%ARRAY[''story''::text, ''opinion''::text, ''win''::text, ''lesson''::text, ''fact''::text]%')
+  UNION ALL
+  SELECT 'story_bank: source values and call default',
+    EXISTS (SELECT 1 FROM pg_constraint
+      WHERE conrelid = 'public.story_bank'::regclass AND contype = 'c'
+        AND pg_get_constraintdef(oid) LIKE '%ARRAY[''call''::text, ''question''::text, ''edit''::text]%')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'story_bank'
+        AND column_name = 'source' AND is_nullable = 'NO' AND column_default = '''call''::text')
+  UNION ALL
+  SELECT 'story_bank: automatic id and creation timestamp',
+    EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'story_bank'
+        AND column_name = 'id' AND column_default = 'gen_random_uuid()')
+    AND EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'story_bank'
+        AND column_name = 'created_at' AND column_default = 'now()')
   UNION ALL
   SELECT 'profiles: no anonymous privileges',
     NOT has_table_privilege('anon', 'public.profiles', 'SELECT')

@@ -1,0 +1,1 @@
+REVOKE ALL ON public.story_bank FROM anon;

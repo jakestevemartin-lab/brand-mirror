@@ -7,4 +7,5 @@
 - [x] Create ten tables with grants, owner policies, constraints, indexes, and timestamp triggers.
 - [x] Create private thumbnails storage with owner-folder access.
 - [x] Verify the deployed database contract.
-- [ ] User supplies ANTHROPIC_API_KEY, APIFY_TOKEN, ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID in Project Settings → Secrets. Blocked on user-provided values.
+- [x] Add story bank, optional post story fields, and automatic record ID defaults.
+- [x] User supplies ANTHROPIC_API_KEY, APIFY_TOKEN, ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID in Project Settings → Secrets.

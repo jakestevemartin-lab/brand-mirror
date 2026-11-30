@@ -77,7 +77,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           message: string
           page?: string | null
           user_id: string
@@ -110,7 +110,7 @@ export type Database = {
         Insert: {
           created_at?: string | null
           data: Json
-          id: string
+          id?: string
           user_id: string
           verdict: string
         }
@@ -141,7 +141,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           kind: string
           text: string
           user_id: string
@@ -171,34 +171,44 @@ export type Database = {
           format: string
           id: string
           image_prompt: string | null
+          pillar: string | null
           platform: string
+          play: string | null
           point_of_view: string | null
           position: number
           reel_script: string | null
           status: string
+          story_answer: string | null
+          story_question: string | null
           title: string
           topic: string | null
           updated_at: string | null
           user_id: string
           week_id: string
+          why: string | null
         }
         Insert: {
           caption?: string | null
           created_at?: string | null
           day: string
           format: string
-          id: string
+          id?: string
           image_prompt?: string | null
+          pillar?: string | null
           platform: string
+          play?: string | null
           point_of_view?: string | null
           position: number
           reel_script?: string | null
           status?: string
+          story_answer?: string | null
+          story_question?: string | null
           title: string
           topic?: string | null
           updated_at?: string | null
           user_id: string
           week_id: string
+          why?: string | null
         }
         Update: {
           caption?: string | null
@@ -207,16 +217,21 @@ export type Database = {
           format?: string
           id?: string
           image_prompt?: string | null
+          pillar?: string | null
           platform?: string
+          play?: string | null
           point_of_view?: string | null
           position?: number
           reel_script?: string | null
           status?: string
+          story_answer?: string | null
+          story_question?: string | null
           title?: string
           topic?: string | null
           updated_at?: string | null
           user_id?: string
           week_id?: string
+          why?: string | null
         }
         Relationships: [
           {
@@ -273,7 +288,7 @@ export type Database = {
           apify_run_id?: string | null
           created_at?: string | null
           error?: string | null
-          id: string
+          id?: string
           platform: string
           raw?: Json | null
           status?: string
@@ -338,6 +353,41 @@ export type Database = {
           },
         ]
       }
+      story_bank: {
+        Row: {
+          created_at: string | null
+          id: string
+          kind: string
+          source: string
+          text: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          kind: string
+          source?: string
+          text: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          kind?: string
+          source?: string
+          text?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_bank_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       usage_events: {
         Row: {
           created_at: string | null
@@ -348,7 +398,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           kind: string
           units?: number
           user_id: string
@@ -379,7 +429,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string | null
-          id: string
+          id?: string
           user_id: string
           week_start: string
         }
