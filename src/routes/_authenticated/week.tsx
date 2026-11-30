@@ -14,9 +14,10 @@ import {
   useAppState,
 } from "@/components/brand/shell";
 import { generateWeek } from "@/lib/app.functions";
+import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/week")({
-  head: () => ({ meta: [{ title: "Your week | Brand Mirror" }] }),
+  head: () => brandHead("Your week", "Your saved weekly post plan and drafts in Brand Mirror."),
   component: WeekPage,
 });
 

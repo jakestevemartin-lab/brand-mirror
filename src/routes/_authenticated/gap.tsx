@@ -14,9 +14,10 @@ import {
 } from "@/components/brand/shell";
 import { generateGap, pollScrapes } from "@/lib/app.functions";
 import type { GapData } from "@/lib/types";
+import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/gap")({
-  head: () => ({ meta: [{ title: "Your brand gap | Brand Mirror" }] }),
+  head: () => brandHead("Your brand gap", "Your personal brand gap and suggested next moves in Brand Mirror."),
   component: GapPage,
 });
 

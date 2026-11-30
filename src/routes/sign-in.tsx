@@ -7,6 +7,7 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthSession } from "@/lib/auth-context";
 import { Page } from "@/components/brand/shell";
+import { oauthReturnPath } from "@/lib/oauth-return-path";
 import {
   normalizeEmail,
   normalizeOtpCode,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/auth-validation";
 
 export const Route = createFileRoute("/sign-in")({
+  validateSearch: (s: Record<string, unknown>) => ({ next: oauthReturnPath(s["next"]) }),
   head: () => ({
     meta: [
       { title: "Sign in | Brand Mirror" },
@@ -34,6 +36,8 @@ export const Route = createFileRoute("/sign-in")({
 type Step = "email" | "code";
 
 function SignInPage() {
+  const { next } = Route.useSearch();
+  const destination = next === "/" ? "/gap" : next;
   const navigate = useNavigate();
   const { user, isReady } = useAuthSession();
   const [step, setStep] = useState<Step>("email");
@@ -45,9 +49,9 @@ function SignInPage() {
 
   useEffect(() => {
     if (isReady && user) {
-      void navigate({ to: "/gap", replace: true });
+      void navigate({ to: destination, replace: true });
     }
-  }, [isReady, navigate, user]);
+  }, [isReady, navigate, user, destination]);
 
   async function handleSendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +68,7 @@ function SignInPage() {
     setSubmitting(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: normalized,
-      options: { shouldCreateUser: true },
+      options: { shouldCreateUser: true, emailRedirectTo: new URL(destination, window.location.origin).href },
     });
     setSubmitting(false);
 
@@ -102,7 +106,7 @@ function SignInPage() {
       return;
     }
 
-    await navigate({ to: "/gap", replace: true });
+    await navigate({ to: destination, replace: true });
   }
 
   async function handleResendCode() {
@@ -111,7 +115,7 @@ function SignInPage() {
     setSubmitting(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: normalizeEmail(email),
-      options: { shouldCreateUser: true },
+      options: { shouldCreateUser: true, emailRedirectTo: new URL(destination, window.location.origin).href },
     });
     setSubmitting(false);
 

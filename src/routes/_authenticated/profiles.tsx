@@ -5,9 +5,10 @@ import { useServerFn } from "@tanstack/react-start";
 
 import { CHARVI, DarkButton, Page, useAppState } from "@/components/brand/shell";
 import { saveAccounts } from "@/lib/app.functions";
+import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/profiles")({
-  head: () => ({ meta: [{ title: "Where do you post? | Brand Mirror" }] }),
+  head: () => brandHead("Where do you post?", "Choose the founder profiles you want to use in Brand Mirror."),
   component: ProfilesPage,
 });
 

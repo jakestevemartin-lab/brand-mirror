@@ -31,6 +31,10 @@ use the editor.
 
 ## Architecture
 
+- Keep remote MCP tools read-only under `src/lib/mcp`, verified with OAuth client claims and caller-scoped RLS, so external assistants cannot bypass account boundaries.
+- Register browser-local tools in their owning screen with `useWebMCP` and static telemetry names, so tools only read the active view and unregister on unmount.
+- Canonicalize sign-in return paths once with `oauthReturnPath` and preserve them through email-code signup and sign-in, so consent resumes without open redirects.
+
 - Protect signed-in routes under `src/routes/_authenticated/` with `ssr: false` redirecting to `/sign-in`, because browser sessions live in local storage and server-side checks loop on reload.
 - Provision `public.profiles` rows via the `auth.users` insert trigger with per-user RLS policies so each new user gets an isolated profile row automatically.
 - Reference `public.profiles(id) ON DELETE CASCADE` for application ownership, so account deletion cascades through profiles without application foreign keys into the managed auth schema.

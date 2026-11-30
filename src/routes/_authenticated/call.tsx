@@ -6,9 +6,10 @@ import { ConversationProvider, useConversation } from "@elevenlabs/react";
 
 import { CHARVI, DarkButton, LightButton, Page, useAppState } from "@/components/brand/shell";
 import { finishCall, markCallConnected, pollScrapes, startCall } from "@/lib/app.functions";
+import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/call")({
-  head: () => ({ meta: [{ title: "Talk to Charvi | Brand Mirror" }] }),
+  head: () => brandHead("Talk to Charvi", "Talk through your founder story and brand goals with Charvi."),
   component: () => (
     <ConversationProvider>
       <CallPage />

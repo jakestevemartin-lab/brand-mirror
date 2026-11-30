@@ -11,13 +11,16 @@ import { deleteMyData, updateBrandLine } from "@/lib/app.functions";
 import { useAuthSession } from "@/lib/auth-context";
 import { LINE_LABELS, type BrandLines } from "@/lib/types";
 import { supabase } from "@/integrations/supabase/client";
+import { useWebMCP } from "use-webmcp-tool";
+import { runWebMCPTool } from "@/lib/webmcp-telemetry";
+import { brandHead } from "@/lib/route-metadata";
 
 const tabs = ["brand", "memory", "account"] as const;
 type Tab = (typeof tabs)[number];
 
 export const Route = createFileRoute("/_authenticated/me")({
   validateSearch: z.object({ tab: z.enum(tabs).optional() }),
-  head: () => ({ meta: [{ title: "My brand | Brand Mirror" }] }),
+  head: () => brandHead("My brand", "Your saved brand lines, memories and account in Brand Mirror."),
   component: MePage,
 });
 
@@ -42,6 +45,34 @@ function MePage() {
   const s = state.data;
   const c = COPY[tab];
 
+  function changeTab(next: Tab) {
+    if (!tabs.includes(next)) throw new Error("Unknown tab; expected brand, memory or account.");
+    return navigate({ to: "/me", search: { tab: next } });
+  }
+
+  useWebMCP({
+    name: "read_brand_view",
+    description: "Read only the brand lines or memories currently shown on the My brand page.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, untrustedContentHint: true },
+    execute: () => runWebMCPTool("read_brand_view", () => {
+      if (state.error) throw new Error("This view could not be loaded. Please try again.");
+      if (!s) return "Your brand is loading.";
+      if (tab === "brand") return s.lines ? Object.entries(LINE_LABELS).map(([key, label]) => `${label}: ${s.lines?.[key as keyof BrandLines] || "Not set"}`).join("\n") : "No brand lines saved yet.";
+      if (tab === "memory") return s.memory.length ? s.memory.map(m => `${m.id}: ${m.text}`).join("\n") : "No memories shown.";
+      return "Account view is open.";
+    }),
+  });
+  useWebMCP({
+    name: "open_brand_tab",
+    description: "Open the brand, memory or account tab on the My brand page without changing saved data.",
+    inputSchema: { type: "object", properties: { tab: { type: "string", enum: ["brand", "memory", "account"], description: "Tab to open." } }, required: ["tab"], additionalProperties: false },
+    execute: ({ tab: next }: { tab: Tab }) => runWebMCPTool("open_brand_tab", async () => {
+      await changeTab(next);
+      return "Tab opened.";
+    }),
+  });
+
   return (
     <Page>
       <AppHeader name={s?.name} />
@@ -55,7 +86,7 @@ function MePage() {
             <button
               key={t}
               type="button"
-              onClick={() => void navigate({ to: "/me", search: { tab: t } })}
+              onClick={() => void changeTab(t)}
               className={`cursor-pointer rounded-full px-5 py-2 text-[15px] font-medium capitalize ${tab === t ? "bg-white/90 shadow-[0_1px_3px_rgba(0,0,0,0.08)]" : ""}`}
             >
               {t === "brand" ? "My brand" : t}

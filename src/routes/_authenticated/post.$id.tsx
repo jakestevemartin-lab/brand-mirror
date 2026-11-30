@@ -14,9 +14,10 @@ import {
   useAppState,
 } from "@/components/brand/shell";
 import { regeneratePost, setPostStatus } from "@/lib/app.functions";
+import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/post/$id")({
-  head: () => ({ meta: [{ title: "One post | Brand Mirror" }] }),
+  head: () => brandHead("One post", "Review your saved post caption and creative brief in Brand Mirror."),
   component: PostPage,
 });
 
