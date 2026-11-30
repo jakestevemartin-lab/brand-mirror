@@ -35,7 +35,7 @@ export async function askClaude(opts: {
 
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    console.error("[claude] request failed", res.status, body.slice(0, 500));
+    console.error("[claude] request failed", res.status, body.slice(0, 200));
     throw new UserFacingError(
       "Charvi could not think that through right now. Please try again in a minute.",
     );
@@ -58,7 +58,7 @@ export function parseJson<T>(text: string): T {
   try {
     return JSON.parse(text.slice(start, end + 1)) as T;
   } catch {
-    console.error("[claude] could not parse JSON", text.slice(0, 500));
+    console.error("[claude] could not parse JSON", { length: text.length });
     throw new UserFacingError("Charvi's answer came back in a strange shape. Please try again.");
   }
 }

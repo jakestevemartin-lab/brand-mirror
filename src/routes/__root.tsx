@@ -8,11 +8,11 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
-import { AuthProvider } from "@/lib/auth-context";
+import { AuthProvider, useAuthSession } from "@/lib/auth-context";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -121,12 +121,27 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+/** Wipes every cached query when the signed-in person changes, so one user's data never shows for another on a shared browser. */
+function ClearCacheOnUserChange() {
+  const { queryClient } = Route.useRouteContext();
+  const { user, isReady } = useAuthSession();
+  const lastUser = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!isReady) return;
+    const id = user?.id ?? null;
+    if (lastUser.current !== undefined && lastUser.current !== id) queryClient.clear();
+    lastUser.current = id;
+  }, [user?.id, isReady, queryClient]);
+  return null;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
+        <ClearCacheOnUserChange />
         <Outlet />
         <Toaster />
       </AuthProvider>

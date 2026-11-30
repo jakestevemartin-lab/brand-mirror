@@ -8,7 +8,6 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { GapData, BrandLines, WeekPost } from "@/lib/types";
 import type { Database } from "@/integrations/supabase/types";
 
-
 /** Turns known errors into a clean message for the screen. */
 async function safe<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -24,78 +23,85 @@ const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 
 /* ---------------- State ---------------- */
 
-export const getAppState = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
-  const { supabase, userId } = context;
-  const [profile, accounts, brand, scrapes, gap, week, memory] = await Promise.all([
-    supabase.from("profiles").select("email").eq("id", userId).maybeSingle(),
-    supabase.from("social_accounts").select("*").order("created_at"),
-    supabase.from("brand").select("*").maybeSingle(),
-    supabase
-      .from("scrapes")
-      .select("id, platform, status, summary, error, created_at")
-      .order("created_at", { ascending: false })
-      .limit(12),
-    supabase
-      .from("gap_reports")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    supabase
-      .from("weeks")
-      .select("*")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle(),
-    supabase.from("memory_events").select("*").order("created_at", { ascending: false }).limit(40),
-  ]);
+export const getAppState = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const { supabase, userId } = context;
+    const [profile, accounts, brand, scrapes, gap, week, memory] = await Promise.all([
+      supabase.from("profiles").select("email").eq("id", userId).maybeSingle(),
+      supabase.from("social_accounts").select("*").order("created_at"),
+      supabase.from("brand").select("*").maybeSingle(),
+      supabase
+        .from("scrapes")
+        .select("id, platform, status, summary, error, created_at")
+        .order("created_at", { ascending: false })
+        .limit(12),
+      supabase
+        .from("gap_reports")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("weeks")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("memory_events")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(40),
+    ]);
 
-  let posts: Database["public"]["Tables"]["posts"]["Row"][] = [];
-  if (week.data) {
-    const { data } = await supabase
-      .from("posts")
-      .select("*")
-      .eq("week_id", week.data.id)
-      .order("position");
-    posts = data ?? [];
-  }
+    let posts: Database["public"]["Tables"]["posts"]["Row"][] = [];
+    if (week.data) {
+      const { data } = await supabase
+        .from("posts")
+        .select("*")
+        .eq("week_id", week.data.id)
+        .order("position");
+      posts = data ?? [];
+    }
 
-  // Latest scrape per platform.
-  const latest: Record<string, any> = {};
-  for (const s of scrapes.data ?? []) if (!latest[s.platform]) latest[s.platform] = s;
+    // Latest scrape per platform.
+    const latest: Record<string, any> = {};
+    for (const s of scrapes.data ?? []) if (!latest[s.platform]) latest[s.platform] = s;
 
-  const own = (accounts.data ?? []).filter((a) => !a.is_role_model);
-  const fields = (brand.data?.fields ?? {}) as { lines?: BrandLines; name?: string };
+    const own = (accounts.data ?? []).filter((a) => !a.is_role_model);
+    const fields = (brand.data?.fields ?? {}) as { lines?: BrandLines; name?: string };
 
-  let nextStep: "profiles" | "call" | "gap" = "gap";
-  if (own.length === 0) nextStep = "profiles";
-  else if (!brand.data?.call_completed_at) nextStep = "call";
+    let nextStep: "profiles" | "call" | "gap" = "gap";
+    if (own.length === 0) nextStep = "profiles";
+    else if (!brand.data?.call_completed_at) nextStep = "call";
 
-  return {
-    email: profile.data?.email ?? "",
-    name: fields.name ?? "",
-    accounts: accounts.data ?? [],
-    brand: brand.data,
-    lines: fields.lines ?? null,
-    scrapes: latest,
-    gap: gap.data
-      ? {
-          id: gap.data.id,
-          verdict: gap.data.verdict,
-          data: gap.data.data as unknown as GapData,
-          created_at: gap.data.created_at,
-        }
-      : null,
-    week: week.data,
-    posts,
-    memory: memory.data ?? [],
-    nextStep,
-  };
-});
+    return {
+      email: profile.data?.email ?? "",
+      name: fields.name ?? "",
+      accounts: accounts.data ?? [],
+      brand: brand.data,
+      lines: fields.lines ?? null,
+      scrapes: latest,
+      gap: gap.data
+        ? {
+            id: gap.data.id,
+            verdict: gap.data.verdict,
+            data: gap.data.data as unknown as GapData,
+            created_at: gap.data.created_at,
+          }
+        : null,
+      week: week.data,
+      posts,
+      memory: memory.data ?? [],
+      nextStep,
+    };
+  });
 
 /* ---------------- Where you post ---------------- */
 
-export const saveAccounts = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const saveAccounts = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
       instagram: z.string().max(200).default(""),
@@ -177,138 +183,144 @@ export const saveAccounts = createServerFn({ method: "POST" }).middleware([requi
   );
 
 /** Checks running profile reads, stores finished ones with a short summary. */
-export const pollScrapes = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
-  safe(async () => {
-    const { supabase, userId } = context;
-    const { checkRun, trimItems, startRun } = await import("@/lib/backend/apify.server");
-    const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE } =
-      await import("@/lib/backend/ai.server");
+export const pollScrapes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { checkRun, trimItems, startRun } = await import("@/lib/backend/apify.server");
+      const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE } =
+        await import("@/lib/backend/ai.server");
 
-    const { data: running } = await supabase.from("scrapes").select("*").eq("status", "running");
-    const insights: string[] = [];
+      const { data: running } = await supabase.from("scrapes").select("*").eq("status", "running");
+      const insights: string[] = [];
 
-    for (const s of running ?? []) {
-      if (!s.apify_run_id) continue;
-      const result = await checkRun(s.apify_run_id);
-      if (result.status === "running") continue;
-      if (result.status === "failed") {
+      for (const s of running ?? []) {
+        if (!s.apify_run_id) continue;
+        const result = await checkRun(s.apify_run_id);
+        if (result.status === "running") continue;
+        if (result.status === "failed") {
+          await supabase
+            .from("scrapes")
+            .update({ status: "failed", error: "The profile could not be read" })
+            .eq("id", s.id);
+          continue;
+        }
+        const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
+        const raw = trimItems(platform, result.items ?? []);
+
+        let summary: any = {};
+        if (platform !== "instagram_peers" && raw.length > 0) {
+          try {
+            const text = await askClaude({
+              model: MODEL_FAST,
+              maxTokens: 900,
+              system: `You read a founder's public ${platform} content and describe how it comes across. ${HOUSE_STYLE}`,
+              prompt: `Here is their recent ${platform} data as JSON:\n${JSON.stringify(raw).slice(0, 14000)}\n\nReply with JSON only:\n{"seen_as": "2 to 4 words, how a stranger would label them from these posts", "headline": "one sentence on what their posts mostly are", "themes": ["up to 4 topics"], "formats": ["formats they use"], "what_works": "one sentence on which posts get the most response, with numbers if present", "insight": "one short, specific thing Charvi could mention on a call, under 25 words"}`,
+            });
+            summary = parseJson(text);
+            if (typeof summary.insight === "string") insights.push(summary.insight);
+          } catch {
+            summary = {};
+          }
+        }
         await supabase
           .from("scrapes")
-          .update({ status: "failed", error: "The profile could not be read" })
+          .update({ status: "done", raw: raw as any, summary: summary as any })
           .eq("id", s.id);
-        continue;
-      }
-      const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
-      const raw = trimItems(platform, result.items ?? []);
 
-      let summary: any = {};
-      if (platform !== "instagram_peers" && raw.length > 0) {
-        try {
-          const text = await askClaude({
-            model: MODEL_FAST,
-            maxTokens: 900,
-            system: `You read a founder's public ${platform} content and describe how it comes across. ${HOUSE_STYLE}`,
-            prompt: `Here is their recent ${platform} data as JSON:\n${JSON.stringify(raw).slice(0, 14000)}\n\nReply with JSON only:\n{"seen_as": "2 to 4 words, how a stranger would label them from these posts", "headline": "one sentence on what their posts mostly are", "themes": ["up to 4 topics"], "formats": ["formats they use"], "what_works": "one sentence on which posts get the most response, with numbers if present", "insight": "one short, specific thing Charvi could mention on a call, under 25 words"}`,
-          });
-          summary = parseJson(text);
-          if (typeof summary.insight === "string") insights.push(summary.insight);
-        } catch {
-          summary = {};
-        }
-      }
-      await supabase
-        .from("scrapes")
-        .update({ status: "done", raw: raw as any, summary: summary as any })
-        .eq("id", s.id);
-
-      // Once Instagram is read, read the related accounts to find people in the founder's lane.
-      if (platform === "instagram") {
-        const related = (raw[0] as { related?: string[] } | undefined)?.related ?? [];
-        const { data: roleModels } = await supabase
-          .from("social_accounts")
-          .select("handle")
-          .eq("is_role_model", true);
-        const candidates = [
-          ...new Set([...(roleModels ?? []).map((r) => r.handle), ...related]),
-        ].slice(0, 9);
-        if (candidates.length) {
-          try {
-            const runId = await startRun("instagram_peers", candidates);
-            await supabase.from("scrapes").insert({
-              id: crypto.randomUUID(),
-              user_id: userId,
-              platform: "instagram_peers",
-              status: "running",
-              apify_run_id: runId,
-            });
-          } catch {
-            /* peers are optional */
+        // Once Instagram is read, read the related accounts to find people in the founder's lane.
+        if (platform === "instagram") {
+          const related = (raw[0] as { related?: string[] } | undefined)?.related ?? [];
+          const { data: roleModels } = await supabase
+            .from("social_accounts")
+            .select("handle")
+            .eq("is_role_model", true);
+          const candidates = [
+            ...new Set([...(roleModels ?? []).map((r) => r.handle), ...related]),
+          ].slice(0, 9);
+          if (candidates.length) {
+            try {
+              const runId = await startRun("instagram_peers", candidates);
+              await supabase.from("scrapes").insert({
+                id: crypto.randomUUID(),
+                user_id: userId,
+                platform: "instagram_peers",
+                status: "running",
+                apify_run_id: runId,
+              });
+            } catch {
+              /* peers are optional */
+            }
           }
         }
       }
-    }
 
-    const { data: all } = await supabase.from("scrapes").select("platform, status");
-    const pending = (all ?? []).some((s) => s.status === "running" || s.status === "pending");
-    return { pending, insights };
-  }),
-);
+      const { data: all } = await supabase.from("scrapes").select("platform, status");
+      const pending = (all ?? []).some((s) => s.status === "running" || s.status === "pending");
+      return { pending, insights };
+    }),
+  );
 
 /* ---------------- The call ---------------- */
 
-export const startCall = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
-  safe(async () => {
-    const { supabase, userId } = context;
-    const { UserFacingError } = await import("@/lib/backend/ai.server");
-    const { spendAllowance } = await import("@/lib/backend/limits.server");
-    const { getSignedUrl } = await import("@/lib/backend/elevenlabs.server");
+export const startCall = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { UserFacingError } = await import("@/lib/backend/ai.server");
+      const { spendAllowance } = await import("@/lib/backend/limits.server");
+      const { getSignedUrl } = await import("@/lib/backend/elevenlabs.server");
 
-    const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
-    if (brand?.call_completed_at)
-      throw new UserFacingError("You've already talked to Charvi. Your brand gap is ready.");
+      const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
+      if (brand?.call_completed_at)
+        throw new UserFacingError("You've already talked to Charvi. Your brand gap is ready.");
 
-    await spendAllowance(userId, "call_start");
-    const signedUrl = await getSignedUrl();
+      await spendAllowance(userId, "call_start");
+      const signedUrl = await getSignedUrl();
 
-    const { data: accounts } = await supabase.from("social_accounts").select("*");
-    const { data: scrapes } = await supabase
-      .from("scrapes")
-      .select("platform, summary, status")
-      .eq("status", "done");
-    const find = (p: string, rm = false) =>
-      (accounts ?? [])
-        .filter((a) => a.platform === p && a.is_role_model === rm)
-        .map((a) => a.handle);
-    const snapshot = (scrapes ?? [])
-      .filter((s) => s.platform !== "instagram_peers" && s.summary)
-      .map(
-        (s) =>
-          `${s.platform}: ${(s.summary as any)?.headline ?? ""} ${(s.summary as any)?.what_works ?? ""}`,
-      )
-      .join(" | ");
+      const { data: accounts } = await supabase.from("social_accounts").select("*");
+      const { data: scrapes } = await supabase
+        .from("scrapes")
+        .select("platform, summary, status")
+        .eq("status", "done");
+      const find = (p: string, rm = false) =>
+        (accounts ?? [])
+          .filter((a) => a.platform === p && a.is_role_model === rm)
+          .map((a) => a.handle);
+      const snapshot = (scrapes ?? [])
+        .filter((s) => s.platform !== "instagram_peers" && s.summary)
+        .map(
+          (s) =>
+            `${s.platform}: ${(s.summary as any)?.headline ?? ""} ${(s.summary as any)?.what_works ?? ""}`,
+        )
+        .join(" | ");
 
-    await supabase
-      .from("brand")
-      .upsert(
-        { user_id: userId, call_started_at: new Date().toISOString() },
-        { onConflict: "user_id" },
-      );
+      await supabase
+        .from("brand")
+        .upsert(
+          { user_id: userId, call_started_at: new Date().toISOString() },
+          { onConflict: "user_id" },
+        );
 
-    return {
-      signedUrl,
-      dynamicVariables: {
-        founder_name: "none",
-        instagram_handle: find("instagram")[0] ?? "none",
-        linkedin_url: find("linkedin")[0] ?? "none",
-        youtube_url: find("youtube")[0] ?? "none",
-        role_models: find("instagram", true).join(", ") || "none",
-        profile_snapshot: snapshot || "none",
-      },
-    };
-  }),
-);
+      return {
+        signedUrl,
+        callUserId: userId,
+        dynamicVariables: {
+          founder_name: "none",
+          instagram_handle: find("instagram")[0] ?? "none",
+          linkedin_url: find("linkedin")[0] ?? "none",
+          youtube_url: find("youtube")[0] ?? "none",
+          role_models: find("instagram", true).join(", ") || "none",
+          profile_snapshot: snapshot || "none",
+        },
+      };
+    }),
+  );
 
-export const markCallConnected = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const markCallConnected = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ conversationId: z.string().min(4).max(120) }))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -322,52 +334,54 @@ export const markCallConnected = createServerFn({ method: "POST" }).middleware([
   });
 
 /** After the call: waits for ElevenLabs analysis, stores what Charvi learned. */
-export const finishCall = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
-  safe(async () => {
-    const { supabase, userId } = context;
-    const { getConversation } = await import("@/lib/backend/elevenlabs.server");
-    const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE, UserFacingError } =
-      await import("@/lib/backend/ai.server");
+export const finishCall = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { getConversation } = await import("@/lib/backend/elevenlabs.server");
+      const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE, UserFacingError } =
+        await import("@/lib/backend/ai.server");
 
-    const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
-    if (brand?.call_completed_at) return { ready: true };
-    if (!brand?.call_conversation_id)
-      throw new UserFacingError("We couldn't find your call. Please talk to Charvi again.");
+      const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
+      if (brand?.call_completed_at) return { ready: true };
+      if (!brand?.call_conversation_id)
+        throw new UserFacingError("We couldn't find your call. Please talk to Charvi again.");
 
-    const result = await getConversation(brand.call_conversation_id);
-    if (!result.ready) return { ready: false };
+      const result = await getConversation(brand.call_conversation_id, userId);
+      if (!result.ready) return { ready: false };
 
-    const linesText = await askClaude({
-      model: MODEL_FAST,
-      maxTokens: 900,
-      system: `You turn notes from a brand discovery call into short profile lines. ${HOUSE_STYLE}`,
-      prompt: `Data Charvi collected:\n${JSON.stringify(result.fields)}\n\nCall summary:\n${result.summary}\n\nReply with JSON only. Each value is a short phrase under 12 words, in the founder's own spirit. Use "Not discussed" if unknown.\n{"name": "first name", "goal": "", "sells": "", "audience": "", "sound": "", "topics": "", "never": "", "capacity": "", "lane": "who they are among founders, e.g. early-stage B2B SaaS founders in India"}`,
-    });
-    const lines = parseJson<BrandLines & { name?: string }>(linesText);
-    const { name, ...rest } = lines;
+      const linesText = await askClaude({
+        model: MODEL_FAST,
+        maxTokens: 900,
+        system: `You turn notes from a brand discovery call into short profile lines. ${HOUSE_STYLE}`,
+        prompt: `Data Charvi collected:\n${JSON.stringify(result.fields)}\n\nCall summary:\n${result.summary}\n\nReply with JSON only. Each value is a short phrase under 12 words, in the founder's own spirit. Use "Not discussed" if unknown.\n{"name": "first name", "goal": "", "sells": "", "audience": "", "sound": "", "topics": "", "never": "", "capacity": "", "lane": "who they are among founders, e.g. early-stage B2B SaaS founders in India"}`,
+      });
+      const lines = parseJson<BrandLines & { name?: string }>(linesText);
+      const { name, ...rest } = lines;
 
-    await supabase
-      .from("brand")
-      .update({
-        fields: {
-          call: result.fields,
-          summary: result.summary,
-          transcript: result.transcript,
-          lines: rest,
-          name: name ?? "",
-        } as any,
-        call_completed_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId);
-    await supabase.from("memory_events").insert({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      kind: "call",
-      text: "You talked to Charvi. Everything you said is now the base of your plan.",
-    });
-    return { ready: true };
-  }),
-);
+      await supabase
+        .from("brand")
+        .update({
+          fields: {
+            call: result.fields,
+            summary: result.summary,
+            transcript: result.transcript,
+            lines: rest,
+            name: name ?? "",
+          } as any,
+          call_completed_at: new Date().toISOString(),
+        })
+        .eq("user_id", userId);
+      await supabase.from("memory_events").insert({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        kind: "call",
+        text: "You talked to Charvi. Everything you said is now the base of your plan.",
+      });
+      return { ready: true };
+    }),
+  );
 
 /* ---------------- Brand gap ---------------- */
 
@@ -378,42 +392,44 @@ const POSITIONS: Record<string, [number, number]> = {
   new: [6, 90],
 };
 
-export const generateGap = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
-  safe(async () => {
-    const { supabase, userId } = context;
-    const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
-      await import("@/lib/backend/ai.server");
-    const { spendAllowance } = await import("@/lib/backend/limits.server");
+export const generateGap = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
+        await import("@/lib/backend/ai.server");
+      const { spendAllowance } = await import("@/lib/backend/limits.server");
 
-    const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
-    if (!brand?.call_completed_at)
-      throw new UserFacingError("Talk to Charvi first. Your gap comes from that conversation.");
+      const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
+      if (!brand?.call_completed_at)
+        throw new UserFacingError("Talk to Charvi first. Your gap comes from that conversation.");
 
-    await spendAllowance(userId, "gap");
+      await spendAllowance(userId, "gap");
 
-    const { data: scrapes } = await supabase
-      .from("scrapes")
-      .select("platform, raw, summary, status")
-      .eq("status", "done");
-    const own = (scrapes ?? []).filter((s) => s.platform !== "instagram_peers");
-    const peersRaw = (scrapes ?? [])
-      .filter((s) => s.platform === "instagram_peers")
-      .flatMap((s) => (s.raw as any[]) ?? []);
-    const { data: accounts } = await supabase
-      .from("social_accounts")
-      .select("platform, handle, is_role_model");
-    const fields = brand.fields as any;
+      const { data: scrapes } = await supabase
+        .from("scrapes")
+        .select("platform, raw, summary, status")
+        .eq("status", "done");
+      const own = (scrapes ?? []).filter((s) => s.platform !== "instagram_peers");
+      const peersRaw = (scrapes ?? [])
+        .filter((s) => s.platform === "instagram_peers")
+        .flatMap((s) => (s.raw as any[]) ?? []);
+      const { data: accounts } = await supabase
+        .from("social_accounts")
+        .select("platform, handle, is_role_model");
+      const fields = brand.fields as any;
 
-    const postCount = own.reduce((n, s) => {
-      const raw = (s.raw as any[]) ?? [];
-      if (s.platform === "instagram") return n + (raw[0]?.posts?.length ?? 0);
-      return n + raw.length;
-    }, 0);
+      const postCount = own.reduce((n, s) => {
+        const raw = (s.raw as any[]) ?? [];
+        if (s.platform === "instagram") return n + (raw[0]?.posts?.length ?? 0);
+        return n + raw.length;
+      }, 0);
 
-    const myFollowers = own.find((s) => s.platform === "instagram")?.raw as any[] | undefined;
-    const followers = myFollowers?.[0]?.followers;
+      const myFollowers = own.find((s) => s.platform === "instagram")?.raw as any[] | undefined;
+      const followers = myFollowers?.[0]?.followers;
 
-    const prompt = `FOUNDER, from their call with Charvi:
+      const prompt = `FOUNDER, from their call with Charvi:
 ${JSON.stringify(fields.call ?? {}).slice(0, 6000)}
 Call summary: ${fields.summary ?? ""}
 Profile lines: ${JSON.stringify(fields.lines ?? {})}
@@ -449,54 +465,54 @@ Reply with JSON only, in this exact shape:
 }
 Exactly 3 moves, on different days. Up to 3 tiles.`;
 
-    const text = await askClaude({
-      model: MODEL_SMART,
-      maxTokens: 3500,
-      system: `You are Charvi, a sharp and honest personal brand strategist for founders. ${HOUSE_STYLE}`,
-      prompt,
-    });
-    const out = parseJson<GapData & { verdict: string }>(text);
-    const verdict = (
-      ["wide", "some", "none", "new"].includes(out.verdict) ? out.verdict : "some"
-    ) as "wide" | "some" | "none" | "new";
-    const [todayPos, wantPos] = (POSITIONS[verdict] ?? [32, 82]);
-    const peerLookup = new Map(peersRaw.map((p: any) => [String(p.username).toLowerCase(), p]));
-    const data: GapData = {
-      ...out,
-      todayPos,
-      wantPos,
-      tiles: (out.tiles ?? []).slice(0, 3),
-      peers: (out.peers ?? [])
-        .filter((p) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
-        .slice(0, 3)
-        .map((p) => {
-          const handle = String(p.handle).replace(/^@/, "");
-          return {
-            ...p,
-            handle,
-            name: p.name || peerLookup.get(handle.toLowerCase())?.fullName || handle,
-            links: [{ label: "Instagram", url: `https://www.instagram.com/${handle}/` }],
-          };
-        }),
-      moves: (out.moves ?? []).slice(0, 3),
-    };
+      const text = await askClaude({
+        model: MODEL_SMART,
+        maxTokens: 3500,
+        system: `You are Charvi, a sharp and honest personal brand strategist for founders. ${HOUSE_STYLE}`,
+        prompt,
+      });
+      const out = parseJson<GapData & { verdict: string }>(text);
+      const verdict = (
+        ["wide", "some", "none", "new"].includes(out.verdict) ? out.verdict : "some"
+      ) as "wide" | "some" | "none" | "new";
+      const [todayPos, wantPos] = POSITIONS[verdict] ?? [32, 82];
+      const peerLookup = new Map(peersRaw.map((p: any) => [String(p.username).toLowerCase(), p]));
+      const data: GapData = {
+        ...out,
+        todayPos,
+        wantPos,
+        tiles: (out.tiles ?? []).slice(0, 3),
+        peers: (out.peers ?? [])
+          .filter((p) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
+          .slice(0, 3)
+          .map((p) => {
+            const handle = String(p.handle).replace(/^@/, "");
+            return {
+              ...p,
+              handle,
+              name: p.name || peerLookup.get(handle.toLowerCase())?.fullName || handle,
+              links: [{ label: "Instagram", url: `https://www.instagram.com/${handle}/` }],
+            };
+          }),
+        moves: (out.moves ?? []).slice(0, 3),
+      };
 
-    const { error } = await supabase
-      .from("gap_reports")
-      .insert({ id: crypto.randomUUID(), user_id: userId, verdict, data: data as any });
-    if (error) throw error;
-    await supabase.from("memory_events").insert({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      kind: "gap",
-      text:
-        verdict === "none"
-          ? "Charvi found no gap. Your plan keeps you on track."
-          : `Charvi found a ${verdict === "new" ? "blank page" : `${verdict} gap`}: ${data.todayLabel} today, ${data.wantLabel} next.`,
-    });
-    return { ok: true };
-  }),
-);
+      const { error } = await supabase
+        .from("gap_reports")
+        .insert({ id: crypto.randomUUID(), user_id: userId, verdict, data: data as any });
+      if (error) throw error;
+      await supabase.from("memory_events").insert({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        kind: "gap",
+        text:
+          verdict === "none"
+            ? "Charvi found no gap. Your plan keeps you on track."
+            : `Charvi found a ${verdict === "new" ? "blank page" : `${verdict} gap`}: ${data.todayLabel} today, ${data.wantLabel} next.`,
+      });
+      return { ok: true };
+    }),
+  );
 
 /* ---------------- The week ---------------- */
 
@@ -529,67 +545,70 @@ What Charvi has learned since (newest first, respect it): ${JSON.stringify(memor
 Platforms they use: ${platforms.join(", ") || "instagram"}. Instagram is the main one if they have it.`;
 }
 
-export const generateWeek = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
-  safe(async () => {
-    const { supabase, userId } = context;
-    const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
-      await import("@/lib/backend/ai.server");
-    const { spendAllowance } = await import("@/lib/backend/limits.server");
+export const generateWeek = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) =>
+    safe(async () => {
+      const { supabase, userId } = context;
+      const { askClaude, parseJson, MODEL_SMART, HOUSE_STYLE, UserFacingError } =
+        await import("@/lib/backend/ai.server");
+      const { spendAllowance } = await import("@/lib/backend/limits.server");
 
-    const { count } = await supabase
-      .from("gap_reports")
-      .select("id", { count: "exact", head: true });
-    if (!count) throw new UserFacingError("Your brand gap comes first. Then the week.");
-    await spendAllowance(userId, "week");
+      const { count } = await supabase
+        .from("gap_reports")
+        .select("id", { count: "exact", head: true });
+      if (!count) throw new UserFacingError("Your brand gap comes first. Then the week.");
+      await spendAllowance(userId, "week");
 
-    const text = await askClaude({
-      model: MODEL_SMART,
-      maxTokens: 7000,
-      system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
-      prompt: `${await weekContext(supabase)}
+      const text = await askClaude({
+        model: MODEL_SMART,
+        maxTokens: 7000,
+        system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
+        prompt: `${await weekContext(supabase)}
 
 Write a 5-post plan for Monday to Friday that puts the 3 moves from the brand gap into practice, on the days the moves name. Mix formats. Each post has one clear point of view. If a person in their lane posted something worth responding to, one post may reply to it, always crediting them by name.
 
 Reply with JSON only: an array of 5 objects shaped like ${postShape}`,
-    });
-    const posts = parseJson<WeekPost[]>(text).slice(0, 5);
+      });
+      const posts = parseJson<WeekPost[]>(text).slice(0, 5);
 
-    const monday = new Date();
-    monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
-    const weekId = crypto.randomUUID();
-    const { error } = await supabase
-      .from("weeks")
-      .insert({ id: weekId, user_id: userId, week_start: monday.toISOString().slice(0, 10) });
-    if (error) throw error;
-    const { error: postsError } = await supabase.from("posts").insert(
-      posts.map((p, i) => ({
+      const monday = new Date();
+      monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
+      const weekId = crypto.randomUUID();
+      const { error } = await supabase
+        .from("weeks")
+        .insert({ id: weekId, user_id: userId, week_start: monday.toISOString().slice(0, 10) });
+      if (error) throw error;
+      const { error: postsError } = await supabase.from("posts").insert(
+        posts.map((p, i) => ({
+          id: crypto.randomUUID(),
+          user_id: userId,
+          week_id: weekId,
+          position: i,
+          day: DAYS[i] ?? "Mon",
+          platform: p.platform || "instagram",
+          format: p.format || "Post",
+          title: p.title,
+          topic: p.topic,
+          point_of_view: p.point_of_view,
+          caption: p.caption,
+          image_prompt: p.image_prompt || null,
+          reel_script: p.reel_script || null,
+        })),
+      );
+      if (postsError) throw postsError;
+      await supabase.from("memory_events").insert({
         id: crypto.randomUUID(),
         user_id: userId,
-        week_id: weekId,
-        position: i,
-        day: DAYS[i] ?? "Mon",
-        platform: p.platform || "instagram",
-        format: p.format || "Post",
-        title: p.title,
-        topic: p.topic,
-        point_of_view: p.point_of_view,
-        caption: p.caption,
-        image_prompt: p.image_prompt || null,
-        reel_script: p.reel_script || null,
-      })),
-    );
-    if (postsError) throw postsError;
-    await supabase.from("memory_events").insert({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      kind: "week",
-      text: "Charvi wrote a new week of posts for you.",
-    });
-    return { ok: true };
-  }),
-);
+        kind: "week",
+        text: "Charvi wrote a new week of posts for you.",
+      });
+      return { ok: true };
+    }),
+  );
 
-export const setPostStatus = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const setPostStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({ id: z.string().uuid(), status: z.enum(["ready", "posted", "skipped"]) }),
   )
@@ -615,7 +634,8 @@ export const setPostStatus = createServerFn({ method: "POST" }).middleware([requ
     return { ok: true };
   });
 
-export const regeneratePost = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const regeneratePost = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(z.object({ id: z.string().uuid() }))
   .handler(({ data, context }) =>
     safe(async () => {
@@ -663,7 +683,8 @@ Write one different post for ${old.day} on a different angle, still serving the 
 
 /* ---------------- Profile ---------------- */
 
-export const updateBrandLine = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const updateBrandLine = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({
       key: z.enum(["goal", "sells", "audience", "sound", "topics", "never", "capacity", "lane"]),
@@ -686,7 +707,8 @@ export const updateBrandLine = createServerFn({ method: "POST" }).middleware([re
     return { ok: true };
   });
 
-export const sendFeedback = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+export const sendFeedback = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator(
     z.object({ message: z.string().min(2).max(2000), page: z.string().max(100).optional() }),
   )
@@ -702,18 +724,20 @@ export const sendFeedback = createServerFn({ method: "POST" }).middleware([requi
     return { ok: true };
   });
 
-export const deleteMyData = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth]).handler(({ context }) =>
-  safe(async () => {
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { deleteConversation } = await import("@/lib/backend/elevenlabs.server");
-    const { data: brand } = await context.supabase
-      .from("brand")
-      .select("call_conversation_id")
-      .maybeSingle();
-    if (brand?.call_conversation_id) await deleteConversation(brand.call_conversation_id);
-    // Deleting the auth user removes the profile, and every table cascades from the profile.
-    const { error } = await supabaseAdmin.auth.admin.deleteUser(context.userId);
-    if (error) throw error;
-    return { ok: true };
-  }),
-);
+export const deleteMyData = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) =>
+    safe(async () => {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { deleteConversation } = await import("@/lib/backend/elevenlabs.server");
+      const { data: brand } = await context.supabase
+        .from("brand")
+        .select("call_conversation_id")
+        .maybeSingle();
+      if (brand?.call_conversation_id) await deleteConversation(brand.call_conversation_id);
+      // Deleting the auth user removes the profile, and every table cascades from the profile.
+      const { error } = await supabaseAdmin.auth.admin.deleteUser(context.userId);
+      if (error) throw error;
+      return { ok: true };
+    }),
+  );

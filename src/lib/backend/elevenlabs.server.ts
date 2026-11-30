@@ -29,7 +29,10 @@ export type CallResult =
   | { ready: false }
   | { ready: true; fields: Record<string, string>; summary: string; transcript: string };
 
-export async function getConversation(conversationId: string): Promise<CallResult> {
+export async function getConversation(
+  conversationId: string,
+  expectedUserId: string,
+): Promise<CallResult> {
   const { key, agentId } = creds();
   const res = await fetch(
     `https://api.elevenlabs.io/v1/convai/conversations/${encodeURIComponent(conversationId)}`,
@@ -40,6 +43,7 @@ export async function getConversation(conversationId: string): Promise<CallResul
   if (!res.ok) return { ready: false };
   const c = (await res.json()) as {
     agent_id?: string;
+    user_id?: string | null;
     status?: string;
     analysis?: {
       transcript_summary?: string;

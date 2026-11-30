@@ -9,7 +9,8 @@ import { finishCall, markCallConnected, pollScrapes, startCall } from "@/lib/app
 import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/call")({
-  head: () => brandHead("Talk to Charvi", "Talk through your founder story and brand goals with Charvi."),
+  head: () =>
+    brandHead("Talk to Charvi", "Talk through your founder story and brand goals with Charvi."),
   component: () => (
     <ConversationProvider>
       <CallPage />
@@ -118,8 +119,8 @@ function CallPage() {
     }
     setPhase("connecting");
     try {
-      const { signedUrl, dynamicVariables } = await start();
-      conversation.startSession({ signedUrl, dynamicVariables });
+      const { signedUrl, dynamicVariables, callUserId } = await start();
+      conversation.startSession({ signedUrl, dynamicVariables, userId: callUserId });
     } catch (e) {
       setNote((e as Error).message);
       setPhase("idle");
