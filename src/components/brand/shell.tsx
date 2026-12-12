@@ -9,6 +9,18 @@ import { cn } from "@/lib/utils";
 
 export const CHARVI = "/charvi.webp";
 
+/** The Brand Mirror logo: the offset glass mark plus the serif wordmark. */
+export function BrandLogo({ size = 30 }: { size?: number }) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <img src="/logo-mark.svg" alt="" width={size} height={size} className="block" />
+      <span className="serif text-[26px] leading-none tracking-[-0.01em] text-foreground">
+        Brand Mirror
+      </span>
+    </span>
+  );
+}
+
 export type CharviMood = "listening" | "thinking" | "explaining" | "proud";
 export const charviPhoto = (mood: CharviMood) => `/charvi-${mood}.webp`;
 export const charviFace = (mood: CharviMood) => `/charvi-${mood}-face.webp`;
@@ -112,8 +124,8 @@ export function AppHeader({ name }: { name?: string | undefined }) {
   const initial = (name || "You").trim().charAt(0).toUpperCase();
   return (
     <header className="mx-auto flex max-w-[1200px] items-center justify-between gap-3">
-      <Link to="/" className="hidden text-[19px] font-semibold tracking-[-0.02em] sm:block">
-        Brand Mirror
+      <Link to="/" className="hidden sm:block">
+        <BrandLogo />
       </Link>
       <nav className="glass flex gap-1 rounded-full p-[5px]">
         {tab("/gap", "My gap")}

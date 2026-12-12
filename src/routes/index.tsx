@@ -1,6 +1,6 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 
-import { CHARVI, Page } from "@/components/brand/shell";
+import { BrandLogo, CHARVI, Page } from "@/components/brand/shell";
 import { useAuthSession } from "@/lib/auth-context";
 
 export const Route = createFileRoute("/")({
@@ -32,7 +32,7 @@ function Index() {
   return (
     <Page className="flex min-h-screen flex-col">
       <header className="mx-auto flex w-full max-w-[1120px] items-center justify-between">
-        <span className="text-[19px] font-semibold tracking-[-0.02em]">Brand Mirror</span>
+        <BrandLogo />
         <Link to={next} className="glass rounded-full px-[18px] py-2.5 text-sm font-medium">
           {user ? "Open my brand" : "Log in"}
         </Link>

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthSession } from "@/lib/auth-context";
-import { Page } from "@/components/brand/shell";
+import { BrandLogo, Page } from "@/components/brand/shell";
 import { oauthReturnPath } from "@/lib/oauth-return-path";
 import {
   normalizeEmail,
@@ -137,8 +137,8 @@ function SignInPage() {
   return (
     <Page className="flex min-h-screen flex-col">
       <header className="mx-auto flex w-full max-w-[1120px] items-center justify-between">
-        <Link to="/" className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
-          Brand Mirror
+        <Link to="/">
+          <BrandLogo />
         </Link>
       </header>
 
