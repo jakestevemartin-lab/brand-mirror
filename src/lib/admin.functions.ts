@@ -24,7 +24,14 @@ export type AdminUser = {
 export type AdminReport = {
   generatedAt: string;
   funnel: Array<{ step: string; count: number }>;
-  calls: { today: number; total: number; dailyCap: number; totalCap: number; failedToday: number };
+  calls: {
+    today: number;
+    total: number;
+    seatsTaken: number;
+    seats: number;
+    budgetCalls: number;
+    failedToday: number;
+  };
   users: AdminUser[];
   topActions: Array<{ name: string; count: number }>;
   pages: Array<{ page: string; count: number }>;
@@ -41,7 +48,8 @@ export const getAdminReport = createServerFn({ method: "POST" })
     if (!isAdminClaims(context.claims)) throw new Error("Not found");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { CALL_CAPS } = await import("@/lib/backend/limits.server");
+    const { betaSeats } = await import("@/lib/backend/limits.server");
+    const seats = await betaSeats();
     const db = supabaseAdmin as any;
 
     const [profiles, accounts, brands, gaps, weeks, posts, usage, events, feedback, stories] =
@@ -153,8 +161,9 @@ export const getAdminReport = createServerFn({ method: "POST" })
       calls: {
         today: calls.filter((c) => Date.parse(c.created_at) > since).length,
         total: calls.length,
-        dailyCap: CALL_CAPS.daily,
-        totalCap: CALL_CAPS.total,
+        seatsTaken: seats.taken,
+        seats: seats.seats,
+        budgetCalls: seats.budgetCalls,
         failedToday: allEvents.filter(
           (e) => e.name === "call_failed" && Date.parse(e.created_at) > since,
         ).length,

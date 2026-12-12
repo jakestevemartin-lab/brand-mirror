@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTrack } from "@/lib/use-track";
+import type { PostDetails } from "@/lib/types";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -47,6 +48,43 @@ function CopyBlock({ label, text, hint }: { label: string; text: string; hint?: 
       </div>
       <p className="whitespace-pre-line text-base leading-relaxed text-[#3A3A3C]">{text}</p>
       {hint && <span className="text-[13px] text-[#6E6E73]">{hint}</span>}
+    </div>
+  );
+}
+
+function Slides({
+  slides,
+  document,
+}: {
+  slides: Array<{ title: string; body: string }>;
+  document: boolean;
+}) {
+  const all = slides.map((s, i) => `Slide ${i + 1}: ${s.title}\n${s.body}`).join("\n\n");
+  return (
+    <div className="flex flex-col gap-3">
+      <CopyBlock
+        label={document ? "Document slides (all)" : "Carousel slides (all)"}
+        text={all}
+        hint={
+          document
+            ? "Make these in Canva or Google Slides and upload as a PDF document."
+            : "Make these in Canva or with the design prompt below. One idea per slide."
+        }
+      />
+      <div className="flex snap-x gap-3 overflow-x-auto pb-2">
+        {slides.map((s, i) => (
+          <div
+            key={i}
+            className="glass flex aspect-[4/5] w-[200px] shrink-0 snap-start flex-col gap-2 rounded-[18px] p-4"
+          >
+            <span className="text-[12px] text-[#6E6E73]">
+              {i + 1}/{slides.length}
+            </span>
+            <span className="text-[16px] font-semibold leading-snug">{s.title}</span>
+            <span className="text-[13px] leading-snug text-[#3A3A3C]">{s.body}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -217,15 +255,45 @@ function PostPage() {
 
         <section className="flex flex-col gap-4">
           <h2 className="font-sans text-sm font-semibold text-[#6E6E73]">The post</h2>
-          {p.caption && <CopyBlock label="Caption" text={p.caption} />}
-          {p.image_prompt && (
-            <CopyBlock
-              label="Image prompt"
-              text={p.image_prompt}
-              hint="Paste into ChatGPT or Gemini to create the image."
-            />
-          )}
-          {p.reel_script && <CopyBlock label="Reel script" text={p.reel_script} />}
+          {(() => {
+            const d = (p.details ?? {}) as PostDetails;
+            const isVideo = /reel|short|video/i.test(p.format ?? "");
+            const isCarousel = /carousel/i.test(p.format ?? "");
+            return (
+              <>
+                {d.slides && d.slides.length > 0 && (
+                  <Slides slides={d.slides} document={/document/i.test(p.format ?? "")} />
+                )}
+                {p.reel_script && (
+                  <CopyBlock
+                    label={/faceless/i.test(p.format ?? "") ? "Voiceover script" : "Script"}
+                    text={p.reel_script}
+                  />
+                )}
+                {d.shots && d.shots.length > 0 && (
+                  <CopyBlock
+                    label={/faceless/i.test(p.format ?? "") ? "Footage to film or find" : "Shots"}
+                    text={d.shots.map((x, i) => `${i + 1}. ${x}`).join("\n")}
+                  />
+                )}
+                {d.on_screen_text && d.on_screen_text.length > 0 && (
+                  <CopyBlock label="On-screen text" text={d.on_screen_text.join("\n")} />
+                )}
+                {d.cover && <CopyBlock label="Cover" text={d.cover} />}
+                {p.caption && (
+                  <CopyBlock label={isVideo || isCarousel ? "Caption" : "Post"} text={p.caption} />
+                )}
+                {p.image_prompt && (
+                  <CopyBlock
+                    label={isCarousel ? "Design prompt for the slides" : "Image prompt"}
+                    text={p.image_prompt}
+                    hint="Paste into ChatGPT or Gemini to create it."
+                  />
+                )}
+                {d.photo_idea && <CopyBlock label="Use your own photo" text={d.photo_idea} />}
+              </>
+            );
+          })()}
         </section>
 
         {p.status === "posted" && (

@@ -132,25 +132,25 @@ function AdminPage() {
             </ul>
           </Card>
 
-          <Card title="Charvi calls">
+          <Card title="Beta spots">
             <div className="flex flex-col gap-4">
               <div>
                 <div className="serif text-[44px] leading-none">
-                  {r.calls.today}
-                  <span className="text-[22px] text-[#6E6E73]">/{r.calls.dailyCap} today</span>
+                  {r.calls.seatsTaken}
+                  <span className="text-[22px] text-[#6E6E73]">/{r.calls.seats} taken</span>
                 </div>
                 <p className="mt-1 text-[14px] text-[#6E6E73]">
-                  After {r.calls.dailyCap}, new callers see &quot;fully booked, come back
-                  tomorrow&quot;.
+                  A spot is taken once someone&apos;s call with Charvi connects. After{" "}
+                  {r.calls.seats}, new people are asked to email you.
                 </p>
               </div>
               <div>
                 <div className="serif text-[44px] leading-none">
                   {r.calls.total}
-                  <span className="text-[22px] text-[#6E6E73]">/{r.calls.totalCap} total</span>
+                  <span className="text-[22px] text-[#6E6E73]"> calls</span>
                 </div>
                 <p className="mt-1 text-[14px] text-[#6E6E73]">
-                  At {r.calls.totalCap}, the beta closes to new people.
+                  {r.calls.today} today. Retries included. Safety stop at {r.calls.budgetCalls}.
                 </p>
               </div>
               {r.calls.failedToday > 0 && (

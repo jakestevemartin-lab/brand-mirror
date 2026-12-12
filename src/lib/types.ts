@@ -58,6 +58,15 @@ export type WeekPost = {
   play?: string;
   why?: string;
   story_question?: string;
+  details?: PostDetails | null;
+};
+
+export type PostDetails = {
+  slides?: Array<{ title: string; body: string }>;
+  shots?: string[];
+  on_screen_text?: string[];
+  cover?: string;
+  photo_idea?: string;
 };
 
 export type Story = {

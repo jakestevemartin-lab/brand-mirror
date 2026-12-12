@@ -3,9 +3,74 @@
 // compute in code (never by the model). Server only.
 
 export const PLATFORM_RULES = `PLATFORM STANDARDS (what good looks like)
-LinkedIn: the first 2 lines decide everything (about 210 characters before "see more"). Short lines, white space, one idea per post. Text posts and document carousels beat links. Personal proof (a number, a client moment, a mistake) beats general advice. End with a real question, not "thoughts?". 3 to 5 posts a week is the strong range. No more than 3 hashtags.
-Instagram: the hook is the first frame and first line of the caption. Carousels win saves and shares (7 to 10 slides, one idea per slide, a clear last slide). Reels win reach: say the point in the first 3 seconds, on-screen text, under 45 seconds. Captions carry the point of view; the visual carries attention. 3 to 5 posts a week.
-YouTube: titles promise one specific outcome. Shorts under 60 seconds, payoff in the first 3 seconds. Long videos need a clear arc and a strong thumbnail idea. 1 long video or 3 Shorts a week is a strong pace for a founder.`;
+LinkedIn: the first 2 lines decide everything (about 210 characters before "see more"). Short lines, white space, one idea per post. Personal proof (a number, a client moment, a mistake) beats general advice. End with a real question, not "thoughts?". 3 to 5 posts a week is the strong range. No more than 3 hashtags. Never put a link in the post body.
+Instagram: the hook is the first frame and the first line of the caption. Carousels win saves and shares (7 to 10 slides, one idea per slide, a clear last slide). Reels win reach: say the point in the first 3 seconds, on-screen text, under 45 seconds. Captions carry the point of view; the visual carries attention. 3 to 5 posts a week.
+YouTube: Shorts under 60 seconds with the payoff in the first 3 seconds. Titles promise one specific outcome.`;
+
+/** The formats that work on each platform. Anything else is not allowed. */
+export const FORMATS: Record<string, string[]> = {
+  linkedin: ["Text post", "Text + image", "Document carousel", "Video"],
+  instagram: ["Carousel", "Reel", "Faceless reel", "Image"],
+  youtube: ["Short", "Faceless short"],
+};
+
+export const DEFAULT_FORMAT: Record<string, string> = {
+  linkedin: "Text post",
+  instagram: "Carousel",
+  youtube: "Short",
+};
+
+/** Snaps whatever the model wrote to an allowed format for that platform. */
+export function normalizeFormat(platform: string, format: string, onCamera: boolean) {
+  const allowed = FORMATS[platform] ?? FORMATS["instagram"]!;
+  const f = format.toLowerCase();
+  let pick =
+    allowed.find((a) => a.toLowerCase() === f) ??
+    (f.includes("faceless")
+      ? allowed.find((a) => a.toLowerCase().includes("faceless"))
+      : undefined) ??
+    (f.includes("document") || f.includes("pdf")
+      ? allowed.find((a) => a.includes("Document"))
+      : undefined) ??
+    (f.includes("carousel")
+      ? allowed.find((a) => a.toLowerCase().includes("carousel"))
+      : undefined) ??
+    (f.includes("reel") || f.includes("video") || f.includes("short")
+      ? allowed.find((a) => /reel|video|short/i.test(a) && !/faceless/i.test(a))
+      : undefined) ??
+    (f.includes("image") || f.includes("photo") || f.includes("quote")
+      ? allowed.find((a) => a.includes("mage"))
+      : undefined) ??
+    DEFAULT_FORMAT[platform] ??
+    "Carousel";
+  // Camera-shy founders never get a format that needs their face.
+  if (!onCamera && /^(reel|video|short)$/i.test(pick)) {
+    pick =
+      allowed.find((a) => /faceless/i.test(a)) ?? (platform === "linkedin" ? "Text post" : pick);
+  }
+  return pick;
+}
+
+export function formatRules(onCamera: boolean) {
+  return `FORMATS THAT WORK, BY PLATFORM (use only these exact format names)
+LinkedIn: "Text post" is the core of LinkedIn and should be most of their LinkedIn posts. "Text + image" when one picture adds proof (a screenshot, a real photo, a simple chart). "Document carousel" (a PDF of slides) for frameworks, steps and lessons. "Video" only rarely${onCamera ? "" : ", and never for this founder"}. Never link posts, never polls.
+Instagram: text-only posts do not work here, never use them. "Carousel" for teaching and stories (gets saves and shares). ${onCamera ? '"Reel" (them talking to camera) for reach and trust. ' : ""}"Faceless reel" (voiceover or on-screen text over footage, no face) for reach${onCamera ? " when a talking reel does not fit" : ", because this founder does not want to be on camera"}. "Image" only for a single strong quote, announcement or real photo.
+YouTube: ${onCamera ? '"Short" (them talking) or ' : ""}"Faceless short".
+
+DEFAULT WEEKLY MIX (5 posts total). Split the 5 posts across their platforms, giving the most to the platform that matters most for their goal.
+- An Instagram-led week: 2 carousels, 2 ${onCamera ? "reels (one can be faceless)" : "faceless reels"}, 1 image.
+- A LinkedIn-led week: 3 text posts, 1 document carousel, 1 text + image.
+- Both: lean to the main platform, for example Instagram 3 (carousel, ${onCamera ? "reel" : "faceless reel"}, carousel or image) and LinkedIn 2 (text posts).
+- YouTube only when they use it: 1 to 2 shorts in place of reels.
+Then adjust with evidence: if their own numbers or the niche standard show a format clearly working better for them, use more of it; if a format keeps flopping or they keep skipping it, use less.
+
+WHAT EACH FORMAT MUST INCLUDE (in "details")
+- Carousel and Document carousel: "slides", 7 to 10 slides, each {"title": "short headline", "body": "one or two short lines"}. Slide 1 is the hook, the last slide is the takeaway or call to action. Plus image_prompt describing one consistent visual style for every slide (colours, layout, type), with the aspect ratio (4:5 for Instagram, 1:1 for a LinkedIn document).
+- Image and Text + image: image_prompt for one image with the aspect ratio (4:5 Instagram, 1.91:1 or 1:1 LinkedIn). If a real photo or screenshot of theirs would be stronger, say that in "details.photo_idea" instead of an AI prompt.
+- Reel, Short and Video: reel_script (spoken words, with speaker labels), plus "details.shots" (4 to 7 simple shots, for example "close-up, talking to camera, kitchen window light"), "details.on_screen_text" (the text that appears, in order) and "details.cover" (cover frame and title). Under 45 seconds.
+- Faceless reel and Faceless short: reel_script as a voiceover, "details.shots" as footage ideas they can film with a phone or find as stock (hands, desk, screen recording, city), "details.on_screen_text" and "details.cover". No face.
+- Text post: the caption is the post. No image prompt.`;
+}
 
 export const STANCE_RULES = `STANCE AND REPETITION
 A founder brand is one core stance said many ways. People need to hear it many times before they link it to the person. About 1 in 3 posts should state the core stance outright; the rest should prove it with stories, data and examples. Never drift into topics that do not tie back to the stance or a pillar.

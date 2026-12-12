@@ -38,26 +38,40 @@ const LIMITS: Record<UsageKind, { max: number; windowHours: number; message: str
   },
 };
 
-/** Beta budget: most calls across all users per day, and in total. */
-const GLOBAL_DAILY_CALLS = 20;
-const GLOBAL_TOTAL_CALLS = 110;
+/** Beta: the first 100 people who actually talk to Charvi get in. */
+const BETA_SEATS = 100;
+/** Hard stop on connected calls (retries included) so the voice budget can never run dry. */
+const BUDGET_MAX_CALLS = 170;
 
 export const BETA_FULL_MESSAGE =
-  "The free beta is full for now. Thank you for your interest. We'll let you know when more spots open.";
+  "All 100 free beta spots have been taken. To get access, reach out to Jake at jakestevemartin@gmail.com and he'll get you in.";
 
-/** True once the beta has used all its calls. */
-export async function betaIsFull() {
+/** People holding a beta seat: anyone whose call with Charvi has connected at least once. */
+async function seatHolders() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { count } = await supabaseAdmin
+  const { data } = await supabaseAdmin
     .from("usage_events")
-    .select("id", { count: "exact", head: true })
-    .eq("kind", "call_start");
-  return (count ?? 0) >= GLOBAL_TOTAL_CALLS;
+    .select("user_id")
+    .eq("kind", "call_start")
+    .limit(5000);
+  const rows = data ?? [];
+  return { people: new Set(rows.map((r) => r.user_id)), calls: rows.length };
 }
 
-export const CALL_CAPS = { daily: GLOBAL_DAILY_CALLS, total: GLOBAL_TOTAL_CALLS };
+/** True when this person can't get in: all seats are taken by others, or the budget is used up. */
+export async function betaIsFull(userId?: string) {
+  const { people, calls } = await seatHolders();
+  if (calls >= BUDGET_MAX_CALLS) return true;
+  if (userId && people.has(userId)) return false;
+  return people.size >= BETA_SEATS;
+}
 
-/** Checks the per-user limit and the daily cap across everyone, without spending anything. */
+export async function betaSeats() {
+  const { people, calls } = await seatHolders();
+  return { taken: people.size, seats: BETA_SEATS, calls, budgetCalls: BUDGET_MAX_CALLS };
+}
+
+/** Checks the per-user limit and the beta seats, without spending anything. */
 export async function checkCallCapacity(userId: string) {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const limit = LIMITS.call_start;
@@ -67,17 +81,7 @@ export async function checkCallCapacity(userId: string) {
     .eq("user_id", userId)
     .eq("kind", "call_start");
   if ((mine ?? 0) >= limit.max) throw new UserFacingError(limit.message);
-  if (await betaIsFull()) throw new UserFacingError(BETA_FULL_MESSAGE);
-  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
-  const { count: everyone } = await supabaseAdmin
-    .from("usage_events")
-    .select("id", { count: "exact", head: true })
-    .eq("kind", "call_start")
-    .gte("created_at", since);
-  if ((everyone ?? 0) >= GLOBAL_DAILY_CALLS)
-    throw new UserFacingError(
-      "Charvi is fully booked for today. Please come back tomorrow and she'll be ready for you.",
-    );
+  if (await betaIsFull(userId)) throw new UserFacingError(BETA_FULL_MESSAGE);
 }
 
 /** Records usage that already happened (no limit check). */

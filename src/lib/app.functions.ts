@@ -176,7 +176,7 @@ export const saveAccounts = createServerFn({ method: "POST" })
         .from("brand")
         .select("call_conversation_id")
         .maybeSingle();
-      if (!started?.call_conversation_id && (await betaIsFull()))
+      if (!started?.call_conversation_id && (await betaIsFull(userId)))
         throw new UserFacingError(BETA_FULL_MESSAGE);
 
       await spendAllowance(userId, "scrape");
@@ -646,11 +646,75 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
 
 /* ---------------- The week ---------------- */
 
-const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "e.g. Carousel, Reel, Text post, Short", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise"}`;
+const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "exactly one of the allowed format names for that platform", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise", "details": {"slides": [{"title": "", "body": ""}], "shots": [""], "on_screen_text": [""], "cover": "", "photo_idea": ""}}
+In "details", fill only the keys that format needs and leave the rest out.`;
+
+/** Keeps only the format details we show, trimmed to sane sizes. */
+function cleanDetails(raw: any) {
+  if (!raw || typeof raw !== "object") return null;
+  const str = (v: any, n: number) => (typeof v === "string" ? v.trim().slice(0, n) : "");
+  const list = (v: any, max: number, n: number) =>
+    Array.isArray(v)
+      ? v
+          .map((x) => str(x, n))
+          .filter(Boolean)
+          .slice(0, max)
+      : [];
+  const slides = Array.isArray(raw.slides)
+    ? raw.slides
+        .map((x: any) => ({ title: str(x?.title, 120), body: str(x?.body, 400) }))
+        .filter((x: any) => x.title || x.body)
+        .slice(0, 12)
+    : [];
+  const out: any = {};
+  if (slides.length) out.slides = slides;
+  const shots = list(raw.shots, 10, 200);
+  if (shots.length) out.shots = shots;
+  const onScreen = list(raw.on_screen_text, 12, 160);
+  if (onScreen.length) out.on_screen_text = onScreen;
+  if (str(raw.cover, 200)) out.cover = str(raw.cover, 200);
+  if (str(raw.photo_idea, 300)) out.photo_idea = str(raw.photo_idea, 300);
+  return Object.keys(out).length ? out : null;
+}
+
+/** Is this founder happy to be on camera? Unknown counts as no, so they get faceless video. */
+function isOnCamera(fields: any): boolean {
+  const said = [
+    fields?.call?.camera_comfort,
+    fields?.lines?.capacity,
+    fields?.call?.alter_ego_preference,
+  ]
+    .filter((x) => typeof x === "string")
+    .join(" ")
+    .toLowerCase();
+  if (!said.trim()) return false;
+  if (
+    /\b(not|no|never|uncomfortable|avoid|shy|nervous|hate|prefer not|rather not|faceless|behind)\b/.test(
+      said,
+    )
+  )
+    return (
+      /\b(comfortable|happy|love|enjoy|fine|confident|yes)\b/.test(said) &&
+      !/\b(not comfortable|uncomfortable|not confident|not happy)\b/.test(said)
+    );
+  return /\b(comfortable|happy|love|enjoy|fine|confident|yes|okay|ok)\b/.test(said);
+}
+
+async function onCamera(supabase: any) {
+  const { data } = await supabase.from("brand").select("fields").maybeSingle();
+  return isOnCamera(data?.fields);
+}
 
 async function weekContext(supabase: any) {
-  const { PLATFORM_RULES, STANCE_RULES, RESPONSE_PLAYS, CRAFT_RULES, nicheTopPosts } =
-    await import("@/lib/backend/playbook.server");
+  const {
+    PLATFORM_RULES,
+    STANCE_RULES,
+    RESPONSE_PLAYS,
+    CRAFT_RULES,
+    nicheTopPosts,
+    formatRules,
+    postLog,
+  } = await import("@/lib/backend/playbook.server");
   const [
     { data: brand },
     { data: gap },
@@ -685,6 +749,12 @@ async function weekContext(supabase: any) {
     .filter((s: any) => s.platform === "instagram_peers")
     .flatMap((s: any) => (s.raw as any[]) ?? []);
   const platforms = [...new Set((accounts ?? []).map((a: any) => a.platform))];
+  const camera = isOnCamera(brand?.fields);
+  const ownLog = postLog(
+    (scrapes ?? [])
+      .filter((s: any) => s.platform !== "instagram_peers")
+      .map((s: any) => ({ platform: s.platform, raw: s.raw })),
+  );
   return `Profile lines: ${JSON.stringify(brand?.fields?.lines ?? {})}
 From the call: ${JSON.stringify(brand?.fields?.call ?? {}).slice(0, 5000)}
 Brand gap (${gap?.verdict}): ${JSON.stringify(gap?.data ?? {}).slice(0, 5000)}
@@ -692,10 +762,14 @@ How their content reads today: ${JSON.stringify((scrapes ?? []).filter((s: any) 
 Their story bank (their own words; the only stories, numbers and wins you may use): ${JSON.stringify(stories ?? [])}
 Recent posts Charvi wrote and what they did with them (posted, skipped, ready): ${JSON.stringify(recent ?? [])}
 What Charvi has learned since (newest first, respect it): ${JSON.stringify(memory ?? [])}
+Their own numbers by platform and format (engagement computed in code, trust these): ${JSON.stringify(ownLog.byPlatform)}
 Niche standard, the best recent posts from people in their lane, ranked by engagement per follower: ${JSON.stringify(nicheTopPosts(peersRaw))}
-Platforms they use: ${platforms.join(", ") || "instagram"}. Instagram is the main one if they have it.
+Platforms they use: ${platforms.join(", ") || "instagram"}. Only write for these platforms. Pick the main one from their goal and audience (LinkedIn usually for B2B buyers, Instagram usually for D2C and B2C), unless they said otherwise on the call.
+On camera: ${camera ? "yes, they are comfortable being on camera" : "no or unknown, so no formats that show their face"}.
 
 ${PLATFORM_RULES}
+
+${formatRules(camera)}
 
 ${STANCE_RULES}
 
@@ -728,7 +802,7 @@ export const generateWeek = createServerFn({ method: "POST" })
 
       const text = await askClaude({
         model: MODEL_SMART,
-        maxTokens: 7000,
+        maxTokens: 12000,
         system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
         prompt: `${await weekContext(supabase)}
 
@@ -749,6 +823,14 @@ Reply with JSON only: an array of the 5 chosen objects shaped like ${postShape}`
         .from("weeks")
         .insert({ id: weekId, user_id: userId, week_start: monday.toISOString().slice(0, 10) });
       if (error) throw error;
+      const { normalizeFormat } = await import("@/lib/backend/playbook.server");
+      const camera = await onCamera(supabase);
+      const { data: mine } = await supabase
+        .from("social_accounts")
+        .select("platform")
+        .eq("is_role_model", false);
+      const usable = [...new Set((mine ?? []).map((a: any) => String(a.platform)))];
+      const pickPlatform = (pl: string) => (usable.includes(pl) ? pl : (usable[0] ?? "instagram"));
       const { error: postsError } = await supabase.from("posts").insert(
         posts.map((p, i) => ({
           id: crypto.randomUUID(),
@@ -756,8 +838,9 @@ Reply with JSON only: an array of the 5 chosen objects shaped like ${postShape}`
           week_id: weekId,
           position: i,
           day: DAYS[i] ?? "Mon",
-          platform: p.platform || "instagram",
-          format: p.format || "Post",
+          platform: pickPlatform(p.platform),
+          format: normalizeFormat(pickPlatform(p.platform), String(p.format ?? ""), camera),
+          details: cleanDetails((p as any).details),
           title: p.title,
           topic: p.topic,
           point_of_view: p.point_of_view,
@@ -823,19 +906,25 @@ export const regeneratePost = createServerFn({ method: "POST" })
       if (!old) throw new Error("Post not found");
       const text = await askClaude({
         model: MODEL_SMART,
-        maxTokens: 2500,
+        maxTokens: 4500,
         system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
         prompt: `${await weekContext(supabase)}
 
 The founder did not want this post: ${JSON.stringify({ title: old.title, format: old.format, topic: old.topic })}.
-Write one different post for ${old.day} on a different angle, still serving the same move. Reply with JSON only shaped like ${postShape}`,
+Write one different post for ${old.day} on ${old.platform}, on a different angle, still serving the same move. Use a format that works on ${old.platform}. Reply with JSON only shaped like ${postShape}`,
       });
       const p = parseJson<WeekPost>(text);
+      const { normalizeFormat } = await import("@/lib/backend/playbook.server");
       await supabase
         .from("posts")
         .update({
-          platform: p.platform || old.platform,
-          format: p.format || old.format,
+          platform: old.platform,
+          format: normalizeFormat(
+            old.platform,
+            String(p.format || old.format),
+            await onCamera(supabase),
+          ),
+          details: cleanDetails((p as any).details),
           title: p.title,
           topic: p.topic,
           point_of_view: p.point_of_view,
@@ -921,11 +1010,11 @@ export const answerStory = createServerFn({ method: "POST" })
 
       const text = await askClaude({
         model: MODEL_SMART,
-        maxTokens: 2500,
+        maxTokens: 4500,
         system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
         prompt: `${await weekContext(supabase)}
 
-Here is a post you wrote: ${JSON.stringify({ title: old.title, format: old.format, platform: old.platform, topic: old.topic, point_of_view: old.point_of_view, caption: old.caption, image_prompt: old.image_prompt, reel_script: old.reel_script, pillar: old.pillar, play: old.play })}
+Here is a post you wrote: ${JSON.stringify({ title: old.title, format: old.format, platform: old.platform, topic: old.topic, point_of_view: old.point_of_view, caption: old.caption, image_prompt: old.image_prompt, reel_script: old.reel_script, details: old.details, pillar: old.pillar, play: old.play })}
 You asked them: "${old.story_question ?? ""}"
 They answered: "${data.answer}"
 Rewrite the post so their answer is the proof at its heart. Keep the same day, platform and format. Use only what they said; do not add details. Set story_question to an empty string. Reply with JSON only shaped like ${postShape}`,
@@ -940,6 +1029,7 @@ Rewrite the post so their answer is the proof at its heart. Keep the same day, p
           caption: p.caption || old.caption,
           image_prompt: p.image_prompt || old.image_prompt,
           reel_script: p.reel_script || old.reel_script,
+          details: cleanDetails((p as any).details) ?? old.details ?? null,
           why: p.why || old.why,
           story_question: null,
           story_answer: data.answer.trim(),
