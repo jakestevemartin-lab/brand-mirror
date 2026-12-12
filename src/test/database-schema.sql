@@ -185,6 +185,56 @@ WITH owned(table_name, commands) AS (
         )
     )
   UNION ALL
+  SELECT 'events: RLS enabled',
+    (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.events'::regclass)
+  UNION ALL
+  SELECT 'events: authenticated INSERT only and no anonymous privileges',
+    has_table_privilege('authenticated', 'public.events', 'INSERT')
+    AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['SELECT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) privilege
+      WHERE has_table_privilege('authenticated', 'public.events', privilege))
+    AND NOT EXISTS (SELECT 1 FROM unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) privilege
+      WHERE has_table_privilege('anon', 'public.events', privilege))
+    AND NOT EXISTS (SELECT 1 FROM information_schema.column_privileges
+      WHERE table_schema = 'public' AND table_name = 'events'
+        AND (grantee IN ('PUBLIC', 'anon') OR (grantee = 'authenticated' AND privilege_type <> 'INSERT')))
+  UNION ALL
+  SELECT 'events: exact insert-own policy only',
+    (SELECT count(*) = 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events')
+    AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'events'
+      AND cmd = 'INSERT' AND permissive = 'PERMISSIVE' AND roles = ARRAY['authenticated']::name[]
+      AND qual IS NULL AND with_check = '(user_id = ( SELECT auth.uid() AS uid))')
+  UNION ALL
+  SELECT 'events: service role full access',
+    has_table_privilege('service_role', 'public.events', 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+  UNION ALL
+  SELECT 'events: exact column types, nullability and defaults',
+    (SELECT count(*) = 5 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'events')
+    AND NOT EXISTS (
+      SELECT 1 FROM (VALUES
+        ('id', 'uuid', 'gen_random_uuid()'), ('user_id', 'uuid', NULL),
+        ('name', 'text', NULL), ('props', 'jsonb', '''{}''::jsonb'),
+        ('created_at', 'timestamp with time zone', 'now()')
+      ) expected(column_name, data_type, column_default)
+      LEFT JOIN information_schema.columns actual ON actual.table_schema = 'public' AND actual.table_name = 'events'
+        AND actual.column_name = expected.column_name
+      WHERE actual.column_name IS NULL OR actual.data_type <> expected.data_type
+        OR actual.is_nullable <> 'NO' OR actual.column_default IS DISTINCT FROM expected.column_default)
+  UNION ALL
+  SELECT 'events: primary key and cascading profile owner',
+    EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.events'::regclass AND contype = 'p'
+      AND pg_get_constraintdef(oid) = 'PRIMARY KEY (id)')
+    AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.events'::regclass AND contype = 'f'
+      AND confrelid = 'public.profiles'::regclass AND confdeltype = 'c'
+      AND pg_get_constraintdef(oid) = 'FOREIGN KEY (user_id) REFERENCES profiles(id) ON DELETE CASCADE')
+  UNION ALL
+  SELECT 'events: name length 1 to 60 enforced',
+    EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.events'::regclass AND contype = 'c' AND convalidated
+      AND pg_get_constraintdef(oid) = 'CHECK (((char_length(name) >= 1) AND (char_length(name) <= 60)))')
+  UNION ALL
+  SELECT 'events: user and name-time indexes',
+    EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'events' AND indexdef LIKE '% USING btree (user_id)')
+    AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'events' AND indexdef LIKE '% USING btree (name, created_at)')
+  UNION ALL
   SELECT 'app_settings: server-only with RLS',
     (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.app_settings'::regclass)
     AND NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'app_settings')

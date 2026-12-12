@@ -1,5 +1,9 @@
 # Database foundation
 
+## Product analytics events
+- [x] Create events with insert-own-only access, explicit grants, defaults, validation, and indexes.
+- [x] Add eight dedicated events checks; all 92 live database contract checks pass.
+
 ## Requested security fixes
 - [x] Revoke direct profile-trigger execution; verify isolated new-user profile creation and all 84 live database checks. Live Auth Admin account testing was blocked by HTTP 403.
 - [x] Patch cross-spawn and verify the app build, all seven tests, and a clear dependency scan.

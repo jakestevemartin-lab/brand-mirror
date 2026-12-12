@@ -39,3 +39,4 @@ use the editor.
 - Provision `public.profiles` rows via the `auth.users` insert trigger with per-user RLS; revoke direct execution of `handle_new_user()` from PUBLIC, anon, and authenticated so signup provisioning cannot be called directly by app users.
 - Reference `public.profiles(id) ON DELETE CASCADE` for application ownership, so account deletion cascades through profiles without application foreign keys into the managed auth schema.
 - Keep database contract checks in `src/test/database-schema.sql` and execute them against the database; every returned `passed` value must be true.
+- Keep product analytics events insert-only for authenticated owners, with no anonymous access and full service-role access; test them separately from CRUD-owned tables to preserve their stricter access contract.
