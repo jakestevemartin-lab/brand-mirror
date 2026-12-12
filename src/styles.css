@@ -241,8 +241,9 @@
   font-weight: 400;
   font-style: normal;
   font-synthesis: none;
-  letter-spacing: -0.02em;
-  line-height: 1;
+  letter-spacing: 0.01em;
+  word-spacing: 0.04em;
+  line-height: 1.08;
   color: var(--foreground);
 }
 .heading-1 em,
