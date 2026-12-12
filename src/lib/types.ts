@@ -40,6 +40,14 @@ export type GapData = {
   movesTitle: string;
   moves: GapMove[];
   audit?: { total: number; lenses: GapLens[] } | undefined;
+  roleModels?: Array<{
+    handle: string;
+    name: string;
+    size: string;
+    does: string;
+    borrow: string;
+    url: string;
+  }>;
 };
 
 export type GapLens = { key: string; label: string; score: number; evidence: string };

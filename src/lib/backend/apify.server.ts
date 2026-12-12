@@ -90,9 +90,27 @@ export async function checkRun(
   return { status: "done", items };
 }
 
+/** Cuts text without splitting an emoji in half. A half emoji (lone surrogate) or a null
+ * character makes Postgres reject the whole row, which is what left LinkedIn stuck. */
+export function safeText(v: string, n: number) {
+  let t = Array.from(v).slice(0, n).join("");
+  t = t
+    .split(String.fromCharCode(0))
+    .join("")
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+  return t;
+}
+
+/** Same clean-up for any nested JSON before it goes into the database. */
+export function cleanForDb<T>(value: T): T {
+  return JSON.parse(
+    JSON.stringify(value, (_k, v) => (typeof v === "string" ? safeText(v, 100000) : v)),
+  ) as T;
+}
+
 /** Keeps only the fields we use, so stored rows and prompts stay small. */
 export function trimItems(platform: ScrapePlatform, items: unknown[]) {
-  const s = (v: unknown, n = 400) => (typeof v === "string" ? v.slice(0, n) : undefined);
+  const s = (v: unknown, n = 400) => (typeof v === "string" ? safeText(v, n) : undefined);
   const num = (v: unknown) => (typeof v === "number" ? v : undefined);
   return items.slice(0, 20).map((raw) => {
     const it = raw as any;

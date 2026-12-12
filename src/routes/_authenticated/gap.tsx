@@ -96,8 +96,64 @@ function GapPage() {
   return (
     <Page>
       <AppHeader name={s.name} />
+      {(s.gap as { stale?: boolean }).stale && <RefreshGap />}
       <GapView data={s.gap.data} name={s.name} isNew={s.gap.verdict === "new"} />
     </Page>
+  );
+}
+
+/** A profile finished reading after the gap was written: offer to redo the gap with everything. */
+function RefreshGap() {
+  const qc = useQueryClient();
+  const poll = useServerFn(pollScrapes);
+  const generate = useServerFn(generateGap);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      for (let i = 0; i < 12 && alive; i++) {
+        const r = await poll().catch(() => ({ pending: true }));
+        if (!r.pending) break;
+        await new Promise((res) => setTimeout(res, 5000));
+      }
+      if (alive) setReady(true);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [poll]);
+  if (!ready) return null;
+  return (
+    <section className="glass mx-auto mt-6 flex max-w-[1200px] flex-col items-start justify-between gap-4 rounded-[24px] px-6 py-5 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-1">
+        <span className="text-[17px] font-semibold">I&apos;ve now read all your profiles.</span>
+        <span className="text-[15px] text-[#6E6E73]">
+          This gap was written before one of them finished. Update it so it covers every platform.
+        </span>
+        {err && <span className="text-[14px] text-[#B42318]">{err}</span>}
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          setErr(null);
+          try {
+            await generate();
+            await qc.invalidateQueries({ queryKey: ["app-state"] });
+          } catch (e) {
+            setErr((e as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+        className="btn-dark h-11 shrink-0 cursor-pointer rounded-full px-6 text-[15px] font-semibold disabled:opacity-50"
+      >
+        {busy ? "Updating..." : "Update my gap"}
+      </button>
+    </section>
   );
 }
 
@@ -289,8 +345,8 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
         </span>
         {data.peers.length === 0 ? (
           <div className="glass rounded-[28px] p-7 text-[16px] text-[#3A3A3C]">
-            I couldn&apos;t find people in your lane yet. Add your Instagram, or someone you look up
-            to, and I&apos;ll look again.
+            I couldn&apos;t find people your size in your lane yet. That&apos;s common when an
+            account is new. As you post, I&apos;ll keep looking.
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-3">
@@ -331,6 +387,42 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
           </div>
         )}
       </section>
+
+      {data.roleModels && data.roleModels.length > 0 && (
+        <section className="mt-12 flex flex-col gap-[18px]">
+          <span className="label-caps ml-2 !text-[13px] !text-[#6E6E73]">
+            Who you look up to, and what to borrow
+          </span>
+          <div className="grid gap-4 md:grid-cols-2">
+            {data.roleModels.map((r) => (
+              <div key={r.handle} className="glass flex flex-col gap-4 rounded-[28px] p-[26px]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="text-[17px] font-semibold tracking-[-0.01em]">{r.name}</span>
+                    <span className="text-[13px] text-[#6E6E73]">{r.size}</span>
+                  </div>
+                  <a
+                    href={r.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-full border border-white/90 bg-white/70 px-3.5 py-[7px] text-[13px] font-medium"
+                  >
+                    Instagram ↗
+                  </a>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="label-caps">What works for them</span>
+                  <span className="text-[15px] leading-snug">{r.does}</span>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="label-caps">What you can borrow</span>
+                  <span className="text-[15px] leading-snug text-[#3A3A3C]">{r.borrow}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* How to close it */}
       <section className="mt-[72px] flex flex-col gap-[18px]">

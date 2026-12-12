@@ -33,7 +33,7 @@ export const getAppState = createServerFn({ method: "POST" })
       supabase.from("brand").select("*").maybeSingle(),
       supabase
         .from("scrapes")
-        .select("id, platform, status, summary, error, created_at")
+        .select("id, platform, status, summary, error, created_at, updated_at")
         .order("created_at", { ascending: false })
         .limit(12),
       supabase
@@ -109,6 +109,15 @@ export const getAppState = createServerFn({ method: "POST" })
             verdict: gap.data.verdict,
             data: gapData!,
             created_at: gap.data.created_at,
+            // A profile read that finished, or is still open, after the gap was written.
+            stale: Object.values(latest).some(
+              (x: any) =>
+                x.platform !== "instagram_peers" &&
+                (x.status === "running" ||
+                  (x.status === "done" &&
+                    Date.parse(x.updated_at ?? x.created_at) >
+                      Date.parse(gap.data!.created_at as string))),
+            ),
           }
         : null,
       week: week.data,
@@ -213,86 +222,98 @@ export const saveAccounts = createServerFn({ method: "POST" })
   );
 
 /** Checks running profile reads, stores finished ones with a short summary. */
-export const pollScrapes = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .handler(({ context }) =>
-    safe(async () => {
-      const { supabase, userId } = context;
-      const { checkRun, trimItems, startRun, saveThumbnails } =
-        await import("@/lib/backend/apify.server");
-      const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE } =
-        await import("@/lib/backend/ai.server");
+/** Collects finished profile reads. Used while the founder waits and again right before the gap,
+ * so a slow or missed poll can never leave a platform out of the analysis. */
+async function processScrapes(supabase: any, userId: string) {
+  const { checkRun, trimItems, startRun, saveThumbnails, cleanForDb } =
+    await import("@/lib/backend/apify.server");
+  const { askClaude, parseJson, MODEL_FAST, HOUSE_STYLE } = await import("@/lib/backend/ai.server");
 
-      const { data: running } = await supabase.from("scrapes").select("*").eq("status", "running");
-      const insights: string[] = [];
+  const { data: running } = await supabase.from("scrapes").select("*").eq("status", "running");
+  const insights: string[] = [];
 
-      for (const s of running ?? []) {
-        if (!s.apify_run_id) continue;
-        const result = await checkRun(s.apify_run_id);
-        if (result.status === "running") continue;
-        if (result.status === "failed") {
-          await supabase
-            .from("scrapes")
-            .update({ status: "failed", error: "The profile could not be read" })
-            .eq("id", s.id);
-          continue;
-        }
-        const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
-        let raw = trimItems(platform, result.items ?? []);
-        if (platform === "instagram") raw = await saveThumbnails(supabase, userId, s.id, raw);
-
-        let summary: any = {};
-        if (platform !== "instagram_peers" && raw.length > 0) {
-          try {
-            const text = await askClaude({
-              model: MODEL_FAST,
-              maxTokens: 900,
-              system: `You read a founder's public ${platform} content and describe how it comes across. ${HOUSE_STYLE}`,
-              prompt: `Here is their recent ${platform} data as JSON:\n${JSON.stringify(raw).slice(0, 14000)}\n\nReply with JSON only:\n{"seen_as": "2 to 4 words, how a stranger would label them from these posts", "headline": "one sentence on what their posts mostly are", "themes": ["up to 4 topics"], "formats": ["formats they use"], "what_works": "one sentence on which posts get the most response, with numbers if present", "insight": "one short, specific thing Charvi could mention on a call, under 25 words"}`,
-            });
-            summary = parseJson(text);
-            if (typeof summary.insight === "string") insights.push(summary.insight);
-          } catch {
-            summary = {};
-          }
-        }
+  for (const s of running ?? []) {
+    if (!s.apify_run_id) continue;
+    try {
+      const result = await checkRun(s.apify_run_id);
+      if (result.status === "running") continue;
+      if (result.status === "failed") {
         await supabase
           .from("scrapes")
-          .update({ status: "done", raw: raw as any, summary: summary as any })
+          .update({ status: "failed", error: "The profile could not be read" })
           .eq("id", s.id);
+        continue;
+      }
+      const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
+      let raw = cleanForDb(trimItems(platform, result.items ?? []));
+      if (platform === "instagram") raw = await saveThumbnails(supabase, userId, s.id, raw);
 
-        // Once Instagram is read, read the related accounts to find people in the founder's lane.
-        if (platform === "instagram") {
-          const related = (raw[0] as { related?: string[] } | undefined)?.related ?? [];
-          const { data: roleModels } = await supabase
-            .from("social_accounts")
-            .select("handle")
-            .eq("is_role_model", true);
-          const candidates = [
-            ...new Set([...(roleModels ?? []).map((r) => r.handle), ...related]),
-          ].slice(0, 9);
-          if (candidates.length) {
-            try {
-              const runId = await startRun("instagram_peers", candidates);
-              await supabase.from("scrapes").insert({
-                id: crypto.randomUUID(),
-                user_id: userId,
-                platform: "instagram_peers",
-                status: "running",
-                apify_run_id: runId,
-              });
-            } catch {
-              /* peers are optional */
-            }
+      let summary: any = {};
+      if (platform !== "instagram_peers" && raw.length > 0) {
+        try {
+          const text = await askClaude({
+            model: MODEL_FAST,
+            maxTokens: 900,
+            system: `You read a founder's public ${platform} content and describe how it comes across. ${HOUSE_STYLE}`,
+            prompt: `Here is their recent ${platform} data as JSON:\n${JSON.stringify(raw).slice(0, 14000)}\n\nReply with JSON only:\n{"seen_as": "2 to 4 words, how a stranger would label them from these posts", "headline": "one sentence on what their posts mostly are", "themes": ["up to 4 topics"], "formats": ["formats they use"], "what_works": "one sentence on which posts get the most response, with numbers if present", "insight": "one short, specific thing Charvi could mention on a call, under 25 words"}`,
+          });
+          summary = cleanForDb(parseJson(text));
+          if (typeof summary.insight === "string") insights.push(summary.insight);
+        } catch {
+          summary = {};
+        }
+      }
+      const { error } = await supabase
+        .from("scrapes")
+        .update({ status: "done", raw: raw as any, summary: summary as any })
+        .eq("id", s.id);
+      if (error) {
+        // Never leave a read hanging: mark it so the gap can say so instead of silently skipping it.
+        await supabase
+          .from("scrapes")
+          .update({ status: "failed", error: "The profile was read but could not be saved" })
+          .eq("id", s.id);
+        continue;
+      }
+
+      // Once Instagram is read, read the related accounts to find people in the founder's lane.
+      if (platform === "instagram") {
+        const related = (raw[0] as { related?: string[] } | undefined)?.related ?? [];
+        const { data: roleModels } = await supabase
+          .from("social_accounts")
+          .select("handle")
+          .eq("is_role_model", true);
+        const candidates = [
+          ...new Set([...(roleModels ?? []).map((r: any) => r.handle), ...related]),
+        ].slice(0, 9);
+        if (candidates.length) {
+          try {
+            const runId = await startRun("instagram_peers", candidates);
+            await supabase.from("scrapes").insert({
+              id: crypto.randomUUID(),
+              user_id: userId,
+              platform: "instagram_peers",
+              status: "running",
+              apify_run_id: runId,
+            });
+          } catch {
+            /* peers are optional */
           }
         }
       }
+    } catch {
+      // One platform failing must not block the others; it is retried on the next poll.
+    }
+  }
 
-      const { data: all } = await supabase.from("scrapes").select("platform, status");
-      const pending = (all ?? []).some((s) => s.status === "running" || s.status === "pending");
-      return { pending, insights };
-    }),
-  );
+  const { data: all } = await supabase.from("scrapes").select("platform, status");
+  const pending = (all ?? []).some((x: any) => x.status === "running" || x.status === "pending");
+  return { pending, insights };
+}
+
+export const pollScrapes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(({ context }) => safe(() => processScrapes(context.supabase, context.userId)));
 
 /* ---------------- The call ---------------- */
 
@@ -499,12 +520,45 @@ export const generateGap = createServerFn({ method: "POST" })
       if (!brand?.call_completed_at)
         throw new UserFacingError("Talk to Charvi first. Your gap comes from that conversation.");
 
+      // Two tabs or a remount can ask twice. One gap per two minutes.
+      const { data: recentGap } = await supabase
+        .from("gap_reports")
+        .select("id, created_at")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const { data: doneReads } = await supabase
+        .from("scrapes")
+        .select("updated_at")
+        .eq("status", "done")
+        .neq("platform", "instagram_peers")
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (
+        recentGap &&
+        Date.now() - Date.parse(recentGap.created_at as string) < 120000 &&
+        !(
+          doneReads &&
+          Date.parse(doneReads.updated_at as string) > Date.parse(recentGap.created_at as string)
+        )
+      )
+        return { ok: true };
+
+      // Pick up any profile read that finished while nobody was polling.
+      await processScrapes(supabase, userId);
+
       await spendAllowance(userId, "gap");
 
       const { data: scrapes } = await supabase
         .from("scrapes")
         .select("platform, raw, summary, status")
         .eq("status", "done");
+      const { data: unread } = await supabase
+        .from("scrapes")
+        .select("platform, status")
+        .in("status", ["running", "pending", "failed"])
+        .neq("platform", "instagram_peers");
       const own = (scrapes ?? []).filter((s) => s.platform !== "instagram_peers");
       const peersRaw = (scrapes ?? [])
         .filter((s) => s.platform === "instagram_peers")
@@ -539,6 +593,7 @@ CANDIDATE PEERS (real accounts we read; you may ONLY pick from these, never inve
 ${JSON.stringify(peersRaw.map((p) => ({ username: p.username, name: p.fullName, bio: p.bio, followers: p.followers, posts: p.posts }))).slice(0, 9000)}
 
 Their own accounts: ${JSON.stringify(accounts ?? [])}
+Platforms we could not read this time (say so plainly, never pretend they are empty): ${JSON.stringify((unread ?? []).map((u: any) => u.platform))}
 
 NUMBERS WE COMPUTED FROM THEIR POSTS (engagement rate is likes plus comments over followers; trust these, do not recompute):
 ${JSON.stringify(log)}
@@ -552,9 +607,11 @@ ${STANCE_RULES}
 
 ${AUDIT_LENSES}
 
-TASK. Compare how they want to be seen (from the call) with how their public posts make them look today. Be honest. If there is no real gap, say so: verdict "none". If they have almost no posts (under 3), verdict "new". Otherwise "wide" or "some".
+TASK. Compare how they want to be seen (from the call) with how their public posts make them look today. Be honest.
+Look at EVERY platform they gave, not only one. Founders are often strong on one platform and new on another (for example an active LinkedIn and an empty Instagram). Then the gap is both: what the active platform says about them, and the platform where they are missing. Say which platform is established and which is new, and make the moves cover both: build on what works where they are strong, and start where they are absent, reusing their proven ideas there. Only use verdict "new" when they have under 3 posts across all platforms together. If there is no real gap, say so: verdict "none". If they have almost no posts (under 3), verdict "new". Otherwise "wide" or "some".
 
-Pick up to 3 peers from the candidates who are in the same lane: same audience, similar size (within roughly 0.3x to 5x their followers when known), and actively posting. Skip celebrities and anyone outside the lane. If none fit, return an empty list.
+Pick up to 3 peers from the candidates who are in the same lane: same audience and topics, actively posting, and a realistic size to learn from. For small accounts (under 2,000 followers) anyone up to about 50K followers counts; otherwise roughly 0.3x to 5x their followers. Never pick the role models they named as peers. If none fit, return an empty list.
+Separately, for each role model they named (handles marked is_role_model in their accounts) that appears in the candidates, fill "roleModels": what that person does that works, and one specific thing this founder can borrow at their own size. Be honest about scale (copy the pattern, not the volume).
 
 Reply with JSON only, in this exact shape:
 {
@@ -570,6 +627,7 @@ Reply with JSON only, in this exact shape:
   "wantQuote": "how they described what they want to be known for, close to their own words",
   "tiles": [{"ref": "the ref of a real post, e.g. ig3", "label": "post type, 2 or 3 words", "text": "short description of that post"}],
   "peers": [{"handle": "username from candidates", "name": "", "size": "e.g. Same audience, 12K followers", "does": "one sentence: what they post and what works for them", "diff": "one sentence: how this founder is different, so it reads as their own spot"}],
+  "roleModels": [{"handle": "role model username from candidates", "name": "", "size": "e.g. 10M followers", "does": "one sentence: what they do that works", "borrow": "one sentence: the one thing to borrow at this founder's size"}],
   "movesTitle": "HOW TO CLOSE IT, or HOW TO STAY THERE when verdict is none, or YOUR FIRST 3 MOVES when verdict is new",
   "moves": [{"title": "the move, under 9 words", "why": "why, tied to their own data", "how": "the exact format and approach", "example": "a ready opening line for a post", "when": "Monday | Tuesday | Wednesday | Thursday | Friday"}],
   "audit": [{"key": "positioning | messaging | voice | audience | differentiation | format", "score": 1, "evidence": "one sentence citing a real post or number"}]
@@ -625,6 +683,20 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
           }),
         moves: (out.moves ?? []).slice(0, 3),
         audit: buildAudit((out as any).audit),
+        roleModels: (Array.isArray((out as any).roleModels) ? (out as any).roleModels : [])
+          .filter((p: any) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
+          .slice(0, 2)
+          .map((p: any) => {
+            const handle = String(p.handle).replace(/^@/, "");
+            return {
+              handle,
+              name: String(p.name || peerLookup.get(handle.toLowerCase())?.fullName || handle),
+              size: String(p.size ?? ""),
+              does: String(p.does ?? ""),
+              borrow: String(p.borrow ?? ""),
+              url: `https://www.instagram.com/${handle}/`,
+            };
+          }),
       };
 
       const { error } = await supabase
