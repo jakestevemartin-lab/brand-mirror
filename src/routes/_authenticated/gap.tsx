@@ -375,7 +375,7 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
             {isNew ? "Your first week is ready." : "Your week is ready."}
           </span>
           <span className="text-[17px] text-[#6E6E73]">
-            5 posts, built on these 3 moves. Ready to copy and post.
+            A week of posts, built on these 3 moves. Ready to copy and post.
           </span>
         </div>
         <Link

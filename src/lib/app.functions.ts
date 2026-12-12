@@ -646,7 +646,7 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
 
 /* ---------------- The week ---------------- */
 
-const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "exactly one of the allowed format names for that platform", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise", "details": {"slides": [{"title": "", "body": ""}], "shots": [""], "on_screen_text": [""], "cover": "", "photo_idea": ""}}
+const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "exactly one of the allowed format names for that platform", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise", "details": {"idea": "", "adapted_from": "", "slides": [{"title": "", "body": ""}], "shots": [""], "on_screen_text": [""], "cover": "", "photo_idea": ""}}
 In "details", fill only the keys that format needs and leave the rest out.`;
 
 /** Keeps only the format details we show, trimmed to sane sizes. */
@@ -674,6 +674,9 @@ function cleanDetails(raw: any) {
   if (onScreen.length) out.on_screen_text = onScreen;
   if (str(raw.cover, 200)) out.cover = str(raw.cover, 200);
   if (str(raw.photo_idea, 300)) out.photo_idea = str(raw.photo_idea, 300);
+  if (str(raw.idea, 60)) out.idea = str(raw.idea, 60);
+  if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(str(raw.adapted_from, 3)))
+    out.adapted_from = str(raw.adapted_from, 3);
   return Object.keys(out).length ? out : null;
 }
 
@@ -787,10 +790,10 @@ export const generateWeek = createServerFn({ method: "POST" })
         await import("@/lib/backend/ai.server");
       const { spendAllowance } = await import("@/lib/backend/limits.server");
 
-      const { count } = await supabase
+      const { count: gapCount } = await supabase
         .from("gap_reports")
         .select("id", { count: "exact", head: true });
-      if (!count) throw new UserFacingError("Your brand gap comes first. Then the week.");
+      if (!gapCount) throw new UserFacingError("Your brand gap comes first. Then the week.");
       await spendAllowance(userId, "week");
 
       const { stageFor } = await import("@/lib/backend/playbook.server");
@@ -799,6 +802,12 @@ export const generateWeek = createServerFn({ method: "POST" })
         supabase.from("posts").select("id", { count: "exact", head: true }).eq("status", "posted"),
       ]);
       const stage = stageFor(weeksBefore ?? 0, postedCount ?? 0);
+      const { postsPerWeek, daysFor, CROSS_PLATFORM_RULES } =
+        await import("@/lib/backend/playbook.server");
+      const { data: brandRow } = await supabase.from("brand").select("fields").maybeSingle();
+      const fieldsAny = (brandRow?.fields ?? {}) as any;
+      const count = postsPerWeek(fieldsAny?.call?.weekly_capacity ?? fieldsAny?.lines?.capacity);
+      const days = daysFor(count);
 
       const text = await askClaude({
         model: MODEL_SMART,
@@ -806,15 +815,17 @@ export const generateWeek = createServerFn({ method: "POST" })
         system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
         prompt: `${await weekContext(supabase)}
 
-Write a 5-post plan for Monday to Friday that puts the 3 moves from the brand gap into practice, on the days the moves name.
+Write a ${count}-post plan for this week, one post on each of these days: ${days.join(", ")}. ${count} is what they said they can manage, so do not add more. Put the 3 moves from the brand gap into practice, on or near the days the moves name.
 
-HOW TO CHOOSE. First think of 10 candidate posts. Each needs a topic (from their pillars), an angle (one of the plays) and proof (from the story bank or their data). Score each 1 to 5 on: fit with their stance and goal, evidence available, niche signal (similar posts work in their lane), freshness (not a repeat of recent posts), and taste (matches their voice and what they never post). Pick the best 5 with these rules: at least 2 formats, all 3 pillars covered, at least 1 post states the core stance outright, at most 1 'your take' response to a peer post (credit them by name), nothing similar to a post they skipped.
+${CROSS_PLATFORM_RULES}
+
+HOW TO CHOOSE. First think of ${count * 2} candidate posts. Each needs a topic (from their pillars), an angle (one of the plays) and proof (from the story bank or their data). Score each 1 to 5 on: fit with their stance and goal, evidence available, niche signal (similar posts work in their lane), freshness (not a repeat of recent posts), and taste (matches their voice and what they never post). Pick the best ${count} with these rules: at least 2 formats, all 3 pillars covered (with 3 posts, at least 2), at least 1 post states the core stance outright, at most 1 'your take' response to a peer post (credit them by name), nothing similar to a post they skipped.
 Stage mix for this founder: ${stage.mix}.
 If a post lacks proof, use a play that does not need it (reframe, so_what, translate, steelman, zoom). Set story_question on at most 2 posts, the ones that gain the most from a real story; leave it empty on the rest.
 
-Reply with JSON only: an array of the 5 chosen objects shaped like ${postShape}`,
+Reply with JSON only: an array of the ${count} chosen objects in day order, shaped like ${postShape}`,
       });
-      const posts = parseJson<WeekPost[]>(text).slice(0, 5);
+      const posts = parseJson<WeekPost[]>(text).slice(0, count);
 
       const monday = new Date();
       monday.setDate(monday.getDate() + ((8 - monday.getDay()) % 7 || 7));
@@ -837,7 +848,7 @@ Reply with JSON only: an array of the 5 chosen objects shaped like ${postShape}`
           user_id: userId,
           week_id: weekId,
           position: i,
-          day: DAYS[i] ?? "Mon",
+          day: days[i] ?? DAYS[i] ?? "Mon",
           platform: pickPlatform(p.platform),
           format: normalizeFormat(pickPlatform(p.platform), String(p.format ?? ""), camera),
           details: cleanDetails((p as any).details),

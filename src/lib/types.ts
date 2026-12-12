@@ -67,6 +67,8 @@ export type PostDetails = {
   on_screen_text?: string[];
   cover?: string;
   photo_idea?: string;
+  idea?: string;
+  adapted_from?: string;
 };
 
 export type Story = {

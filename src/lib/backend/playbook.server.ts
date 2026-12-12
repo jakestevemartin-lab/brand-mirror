@@ -105,12 +105,12 @@ export function stageFor(weeksBefore: number, postedCount: number) {
   if (weeksBefore === 0)
     return {
       key: "week1",
-      mix: "3 posts proven for their lane (standard), 1 built on a story from their story bank, 1 'your take' response to a peer post if a good one exists (otherwise a stance post)",
+      mix: "about 60% posts proven for their lane (standard), about 20% built on a story from their story bank, and at most 1 'your take' response to a peer post if a good one exists (otherwise a stance post)",
     };
   if (weeksBefore < 4 || postedCount < 8)
     return {
       key: "early",
-      mix: "2 standard posts, 2 story posts from their story bank, 1 'your take' or stance post. Lean into what they posted, avoid what they skipped",
+      mix: "about 40% standard posts, about 40% story posts from their story bank, the rest a 'your take' or stance post. Lean into what they posted, avoid what they skipped",
     };
   return {
     key: "steady",
@@ -237,3 +237,60 @@ export function nicheTopPosts(peersRaw: any[], limit = 6) {
     .slice(0, limit)
     .map((p) => ({ ...p, er: `${(p.er * 100).toFixed(2)}%` }));
 }
+
+/** How many posts a week, from what they told Charvi they can manage. 3 to 7, default 5. */
+export function postsPerWeek(capacity: unknown): number {
+  const text = typeof capacity === "string" ? capacity.toLowerCase() : "";
+  const words: Record<string, number> = {
+    once: 1,
+    twice: 2,
+    thrice: 3,
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    daily: 7,
+    "every day": 7,
+  };
+  // Time spent ("15 minutes a day") is not a post count, so drop those numbers first.
+  const cleaned = text.replace(
+    /\d+\s*(?:-|to)?\s*\d*\s*(?:min|mins|minutes|hour|hours|hrs?)\b/g,
+    " ",
+  );
+  let n: number | undefined;
+  const m = cleaned.match(/(\d+)\s*(?:-|to)?\s*(\d+)?/);
+  if (m) n = m[2] ? Math.round((Number(m[1]) + Number(m[2])) / 2) : Number(m[1]);
+  if (!n || n > 30)
+    for (const [w, v] of Object.entries(words))
+      if (new RegExp(`\\b${w}\\b`).test(cleaned)) {
+        n = v;
+        break;
+      }
+  if (/month/.test(text) && n) n = Math.ceil(n / 4);
+  if (!n || !Number.isFinite(n)) return 5;
+  return Math.min(7, Math.max(3, n));
+}
+
+/** Spread the posts across the week so they never land on back-to-back days when avoidable. */
+export function daysFor(n: number): string[] {
+  const plans: Record<number, string[]> = {
+    3: ["Mon", "Wed", "Fri"],
+    4: ["Mon", "Tue", "Thu", "Fri"],
+    5: ["Mon", "Tue", "Wed", "Thu", "Fri"],
+    6: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    7: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  };
+  return plans[n] ?? plans[5]!;
+}
+
+export const CROSS_PLATFORM_RULES = `ONE IDEA, MANY SHAPES (how strong creators run several platforms)
+Think hub and spokes, not separate plans per platform. Each week has 1 or 2 core ideas (the hubs). Most posts are spokes: the same idea rebuilt natively for a platform and format. A few posts can stand alone.
+- Same idea, never the same post. Each version gets its own hook, its own format and its own caption written for that platform. Never copy text across platforms. A LinkedIn text post is not an Instagram caption.
+- Good conversions: Instagram carousel to LinkedIn document carousel (new hook, more context); reel script to LinkedIn text post (the spoken story, written out); a LinkedIn text post's best line to an Instagram image or the first slide of a carousel; a story post to a faceless reel voiceover.
+- Space versions of the same idea at least a day apart, and lead with the main platform.
+- With only one platform, still build from 1 or 2 core ideas: give one idea 2 or 3 different angles and formats across the week (a story, a lesson, a how-to) so the message repeats without feeling repeated.
+- Reuse winners: if an earlier post was posted, its idea can return with a fresh angle.
+In "details", set "idea" to a 2 to 5 word name for the core idea (same name on every version of it) and, on a version adapted from an earlier post in the week, set "adapted_from" to that post's day, for example "Mon".`;

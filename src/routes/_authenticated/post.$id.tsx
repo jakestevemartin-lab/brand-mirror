@@ -212,8 +212,15 @@ function PostPage() {
             {p.day} · {p.platform} {p.format}
           </span>
           <h1 className="serif text-[56px] leading-[1.05] tracking-[-0.02em]">{p.title}</h1>
-          {(p.pillar || p.play) && (
+          {(p.pillar || p.play || (p.details as PostDetails | null)?.idea) && (
             <div className="flex flex-wrap gap-2">
+              {(p.details as PostDetails | null)?.idea && (
+                <span className="rounded-full bg-[#2C2C2E] px-3 py-1 text-[13px] font-medium text-white">
+                  {(p.details as PostDetails).adapted_from
+                    ? `${(p.details as PostDetails).idea} · reshaped from ${(p.details as PostDetails).adapted_from}`
+                    : `Idea: ${(p.details as PostDetails).idea}`}
+                </span>
+              )}
               {p.pillar && (
                 <span className="glass rounded-full px-3 py-1 text-[13px] font-medium">
                   {p.pillar}

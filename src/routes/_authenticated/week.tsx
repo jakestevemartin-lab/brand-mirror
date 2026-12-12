@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { PostDetails } from "@/lib/types";
 import { useTrack } from "@/lib/use-track";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -122,6 +123,13 @@ function WeekPage() {
                   {p.platform} · {p.format}
                   {p.pillar ? ` · ${p.pillar}` : ""}
                 </span>
+                {(p.details as PostDetails | null)?.idea && (
+                  <span className="text-[13px] text-[#6E6E73]">
+                    {(p.details as PostDetails).adapted_from
+                      ? `Same idea as ${(p.details as PostDetails).adapted_from}, reshaped for ${p.platform}`
+                      : `Idea: ${(p.details as PostDetails).idea}`}
+                  </span>
+                )}
                 {p.story_question && !p.story_answer && (
                   <span className="text-[13px] font-medium text-[#3A3A3C]">
                     Charvi has one question for you
