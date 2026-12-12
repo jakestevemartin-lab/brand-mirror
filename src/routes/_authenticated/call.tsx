@@ -179,7 +179,7 @@ function CallPage() {
             Charvi · AI brand strategist
           </span>
         </div>
-        <h1 className="serif text-[52px] leading-tight">{title}</h1>
+        <h1 className="heading-1">{title}</h1>
         <p className="max-w-[460px] text-lg leading-relaxed text-muted-foreground">{sub}</p>
         {note && <p className="glass max-w-[460px] rounded-2xl px-5 py-3 text-[15px]">{note}</p>}
       </div>

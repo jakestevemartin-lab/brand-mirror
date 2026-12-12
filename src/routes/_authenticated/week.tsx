@@ -90,9 +90,7 @@ function WeekPage() {
               ? "Five posts to draw your first picture. Start with Monday."
               : "Five posts to start closing your gap. Start with Monday."}
           </CharviChip>
-          <h1 className="serif text-[68px] leading-none tracking-[-0.02em]">
-            {isNew ? "Your first week" : "Your week"}
-          </h1>
+          <h1 className="heading-1">{isNew ? "Your first week" : "Your week"}</h1>
           <div className="flex items-center gap-3.5">
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-black/10">
               <div

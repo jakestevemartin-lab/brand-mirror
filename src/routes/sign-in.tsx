@@ -146,9 +146,7 @@ function SignInPage() {
         <div className="glass rounded-[36px] p-8 sm:p-12">
           {step === "email" ? (
             <>
-              <h1 className="serif text-[52px] leading-none tracking-[-0.02em] text-foreground">
-                Save your brand
-              </h1>
+              <h1 className="heading-1">Save your brand</h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 Your story, your plan and everything Charvi learns stays in your account. We&apos;ll
                 email you a 6-digit code.
@@ -198,9 +196,7 @@ function SignInPage() {
             </>
           ) : (
             <>
-              <h1 className="serif text-[52px] leading-none tracking-[-0.02em] text-foreground">
-                Check your inbox
-              </h1>
+              <h1 className="heading-1">Check your inbox</h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 We sent a 6-digit code to{" "}
                 <span className="font-medium text-foreground">{email}</span>.

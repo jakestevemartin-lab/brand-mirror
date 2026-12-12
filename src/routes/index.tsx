@@ -44,9 +44,7 @@ function Index() {
           alt="Charvi, your AI brand strategist"
           className="h-[156px] w-[156px] rounded-full object-cover shadow-[0_20px_40px_-18px_rgba(0,0,0,0.35)]"
         />
-        <h1 className="serif text-[64px] leading-[0.98] tracking-[-0.02em] sm:text-[88px]">
-          Your story is your brand.
-        </h1>
+        <h1 className="heading-display">Your story is your brand.</h1>
         <p className="max-w-[520px] text-xl leading-relaxed text-muted-foreground">
           I&apos;m Charvi, your AI brand strategist. Talk to me for 8 minutes and I&apos;ll show you
           how people see you, and what to post this week.

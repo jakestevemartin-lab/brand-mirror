@@ -211,7 +211,7 @@ function PostPage() {
           <span className="text-[15px] capitalize text-[#6E6E73]">
             {p.day} · {p.platform} {p.format}
           </span>
-          <h1 className="serif text-[56px] leading-[1.05] tracking-[-0.02em]">{p.title}</h1>
+          <h1 className="heading-1 !leading-[1.05]">{p.title}</h1>
           {(p.pillar || p.play || (p.details as PostDetails | null)?.idea) && (
             <div className="flex flex-wrap gap-2">
               {(p.details as PostDetails | null)?.idea && (

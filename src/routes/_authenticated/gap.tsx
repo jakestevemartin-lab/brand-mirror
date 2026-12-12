@@ -120,7 +120,7 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
             : `Here's what I noticed${name ? `, ${name}` : ""}.`}
         </CharviChip>
         <span className="label-caps mt-1.5 !text-[13px] !text-[#6E6E73]">Your brand gap</span>
-        <h1 className="serif text-[64px] leading-[0.95] tracking-[-0.025em] sm:text-[108px]">
+        <h1 className="heading-display">
           {data.verdictA}
           <em>{data.verdictEm}</em>
           {data.verdictB}

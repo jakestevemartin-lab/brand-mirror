@@ -99,7 +99,7 @@ function AdminPage() {
         <header className="flex flex-wrap items-end justify-between gap-3 pt-4">
           <div>
             <span className="label-caps">Beta dashboard</span>
-            <h1 className="serif text-[52px] leading-none">How the beta is going</h1>
+            <h1 className="heading-1">How the beta is going</h1>
           </div>
           <span className="text-[13px] text-[#6E6E73]">
             Updated {format(new Date(r.generatedAt), "h:mm a")} · refreshes every 30s

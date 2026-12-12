@@ -233,6 +233,40 @@
   font-weight: 400;
   font-synthesis: none;
 }
+/* One heading style everywhere, matching the sign-in page: upright serif, tight, calm. */
+.heading-1,
+.heading-display,
+.heading-2 {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  font-style: normal;
+  font-synthesis: none;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: var(--foreground);
+}
+.heading-1 em,
+.heading-display em,
+.heading-2 em {
+  font-style: normal;
+}
+.heading-1 {
+  font-size: 44px;
+}
+.heading-display {
+  font-size: 52px;
+}
+.heading-2 {
+  font-size: 34px;
+}
+@media (min-width: 640px) {
+  .heading-1 {
+    font-size: 52px;
+  }
+  .heading-display {
+    font-size: 72px;
+  }
+}
 .label-caps {
   font-size: 12px;
   font-weight: 600;

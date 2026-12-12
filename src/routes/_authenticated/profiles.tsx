@@ -8,7 +8,8 @@ import { saveAccounts } from "@/lib/app.functions";
 import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/profiles")({
-  head: () => brandHead("Where do you post?", "Choose the founder profiles you want to use in Brand Mirror."),
+  head: () =>
+    brandHead("Where do you post?", "Choose the founder profiles you want to use in Brand Mirror."),
   component: ProfilesPage,
 });
 
@@ -73,7 +74,7 @@ function ProfilesPage() {
             Where do you post? I&apos;ll read your public posts while we talk.
           </p>
         </div>
-        <h1 className="serif text-[54px] leading-none tracking-[-0.02em]">Where do you post?</h1>
+        <h1 className="heading-1">Where do you post?</h1>
 
         <div className="flex flex-col gap-4">
           {FIELDS.map((f) => (

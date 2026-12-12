@@ -203,7 +203,7 @@ export function Thinking({ title, lines }: { title: string; lines: string[] }) {
   return (
     <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-24 text-center">
       <CharviPortrait mood="thinking" size={200} pulse />
-      <h1 className="serif text-5xl leading-tight">{title}</h1>
+      <h1 className="heading-1 !leading-[1.1]">{title}</h1>
       <div className="flex flex-col gap-1 text-[17px] text-muted-foreground">
         {lines.map((l) => (
           <span key={l}>{l}</span>

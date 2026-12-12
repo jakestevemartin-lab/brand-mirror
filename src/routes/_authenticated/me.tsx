@@ -109,7 +109,7 @@ function MePage() {
       <AppHeader name={s?.name} />
       <main className="mx-auto mt-14 flex max-w-[900px] flex-col gap-7">
         <div className="flex flex-col gap-1">
-          <h1 className="serif text-[68px] leading-none tracking-[-0.02em]">{c.title}</h1>
+          <h1 className="heading-1">{c.title}</h1>
           <p className="text-[17px] text-[#6E6E73]">{c.sub}</p>
         </div>
         <div className="glass flex self-start rounded-full p-[5px]">
@@ -291,7 +291,7 @@ function MemoryTab({
     <div className="flex flex-col gap-10">
       <section className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 className="serif text-[34px] leading-none">Your stories</h2>
+          <h2 className="heading-2">Your stories</h2>
           <p className="text-[15px] text-[#6E6E73]">
             Real moments, opinions and wins from you. I only use these as proof in your posts, never
             anything made up.
@@ -358,7 +358,7 @@ function MemoryTab({
 
       <section className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <h2 className="serif text-[34px] leading-none">What I&apos;ve learned</h2>
+          <h2 className="heading-2">What I&apos;ve learned</h2>
           <p className="text-[15px] text-[#6E6E73]">
             What you post, skip and change shapes next week. Remove anything you don&apos;t want me
             to use.
@@ -417,7 +417,7 @@ function AccountTab({ email }: { email: string }) {
         </LightButton>
       </div>
       <div className="glass flex flex-col gap-3 rounded-[24px] px-7 py-6">
-        <span className="serif text-[30px] leading-none">Delete my data</span>
+        <span className="heading-2">Delete my data</span>
         <p className="text-[15px] leading-relaxed text-[#6E6E73]">
           This permanently deletes your profiles, your conversation with Charvi, your brand gap,
           your plans and everything in memory, then closes your account. This can&apos;t be undone.
