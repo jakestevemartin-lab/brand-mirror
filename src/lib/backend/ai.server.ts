@@ -50,25 +50,56 @@ export async function askClaude(opts: {
     );
   }
 
-  const json = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
+  const json = (await res.json()) as {
+    content?: Array<{ type: string; text?: string }>;
+    stop_reason?: string;
+  };
+  if (json.stop_reason && json.stop_reason !== "end_turn")
+    console.error("[claude] stopped early", { stop_reason: json.stop_reason });
   return (json.content ?? [])
     .filter((b) => b.type === "text")
     .map((b) => b.text ?? "")
     .join("");
 }
 
-/** Pulls the first JSON object or array out of a model reply. */
+/** Pulls the first JSON object or array out of a model reply, repairing small slips. */
 export function parseJson<T>(text: string): T {
-  const start = text.search(/[[{]/);
-  if (start === -1) throw new UserFacingError("Charvi's answer came back empty. Please try again.");
-  const open = text[start];
+  const cleaned = text.replace(/```(?:json)?/gi, "");
+  const start = cleaned.search(/[[{]/);
+  if (start === -1) {
+    console.error("[claude] reply had no JSON", { length: text.length, head: text.slice(0, 300) });
+    throw new UserFacingError("Charvi's answer came back empty. Please try again.");
+  }
+  const open = cleaned[start];
   const close = open === "{" ? "}" : "]";
-  const end = text.lastIndexOf(close);
+  const end = cleaned.lastIndexOf(close);
+  const body = cleaned.slice(start, end + 1);
+  for (const attempt of [body, body.replace(/,\s*([}\]])/g, "$1")]) {
+    try {
+      return JSON.parse(attempt) as T;
+    } catch {
+      // try the next repair
+    }
+  }
+  console.error("[claude] could not parse JSON", {
+    length: text.length,
+    head: text.slice(0, 300),
+    tail: text.slice(-200),
+  });
+  throw new UserFacingError("Charvi's answer came back in a strange shape. Please try again.");
+}
+
+/** Asks Claude for JSON and, if the reply can't be read, asks once more for JSON only. */
+export async function askClaudeJson<T>(opts: Parameters<typeof askClaude>[0]): Promise<T> {
+  const first = await askClaude(opts);
   try {
-    return JSON.parse(text.slice(start, end + 1)) as T;
+    return parseJson<T>(first);
   } catch {
-    console.error("[claude] could not parse JSON", { length: text.length });
-    throw new UserFacingError("Charvi's answer came back in a strange shape. Please try again.");
+    const second = await askClaude({
+      ...opts,
+      prompt: `${opts.prompt}\n\nIMPORTANT: reply with only the JSON, starting with { or [ and nothing before or after it. No notes, no questions, no markdown.`,
+    });
+    return parseJson<T>(second);
   }
 }
 

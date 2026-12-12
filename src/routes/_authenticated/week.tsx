@@ -15,7 +15,7 @@ import {
   Thinking,
   useAppState,
 } from "@/components/brand/shell";
-import { generateWeek } from "@/lib/app.functions";
+import { generateWeek, getAppState, prepareWeek } from "@/lib/app.functions";
 import { brandHead } from "@/lib/route-metadata";
 
 export const Route = createFileRoute("/_authenticated/week")({
@@ -28,15 +28,30 @@ function WeekPage() {
   const qc = useQueryClient();
   const state = useAppState();
   const fn = useServerFn(generateWeek);
+  const prepare = useServerFn(prepareWeek);
   const track = useTrack();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
   const s = state.data;
 
+  const fetchState = useServerFn(getAppState);
+  const [confirmNew, setConfirmNew] = useState(false);
   const make = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       track("new_week");
-      return fn();
+      setConfirmNew(false);
+      const before = (await fetchState()).week?.id ?? null;
+      // Step 1 searches the web; step 2 writes the week. Separate requests keep each one short.
+      await prepare().catch(() => undefined);
+      const r = await fn();
+      if (!r.busy) return r;
+      // Already being written (a refresh or a second tab): wait for that one.
+      for (let i = 0; i < 48; i++) {
+        await new Promise((res) => setTimeout(res, 5000));
+        const now = (await fetchState()).week?.id ?? null;
+        if (now && now !== before) return r;
+      }
+      throw new Error("Your week is taking longer than usual. Please try again in a minute.");
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["app-state"] }),
     onError: (e: Error) => setError(e.message),
@@ -70,7 +85,13 @@ function WeekPage() {
         ) : (
           <Thinking
             title="Writing your week"
-            lines={["Five posts, built on your three moves.", "This takes about half a minute."]}
+            stepSecs={35}
+            hint="This usually takes 1 to 3 minutes. Keep this page open."
+            lines={[
+              "Looking at what people in your space are talking about.",
+              "Picking the best ideas for your goal.",
+              "Writing each post for its platform.",
+            ]}
           />
         )}
       </Page>
@@ -87,8 +108,8 @@ function WeekPage() {
         <section className="flex flex-col gap-5">
           <CharviChip className="self-start">
             {isNew
-              ? "Five posts to draw your first picture. Start with Monday."
-              : "Five posts to start closing your gap. Start with Monday."}
+              ? `${s.posts.length} posts to draw your first picture. Start with ${s.posts[0]?.day ?? "Monday"}.`
+              : `${s.posts.length} posts to start closing your gap. Start with ${s.posts[0]?.day ?? "Monday"}.`}
           </CharviChip>
           <h1 className="heading-1">{isNew ? "Your first week" : "Your week"}</h1>
           <div className="flex items-center gap-3.5">
@@ -149,15 +170,65 @@ function WeekPage() {
             Don&apos;t like one? Open it and tap &ldquo;Give me another&rdquo;. Next week&apos;s
             plan learns from what you post and skip.
           </p>
-          <LightButton
-            className="h-11 flex-none px-6 text-[15px]"
-            disabled={make.isPending}
-            onClick={() => make.mutate()}
-          >
-            {make.isPending ? "Writing..." : "Write a new week"}
-          </LightButton>
+          {confirmNew ? (
+            <div className="flex flex-none flex-col items-start gap-2 sm:items-end">
+              <span className="text-[14px] text-[#3A3A3C]">
+                This becomes your new week. This one moves to earlier weeks.
+              </span>
+              <div className="flex gap-2">
+                <LightButton className="h-10 px-5 text-[15px]" onClick={() => setConfirmNew(false)}>
+                  Keep this week
+                </LightButton>
+                <LightButton
+                  className="h-10 px-5 text-[15px] font-semibold"
+                  onClick={() => make.mutate()}
+                >
+                  Write a new week
+                </LightButton>
+              </div>
+            </div>
+          ) : (
+            <LightButton
+              className="h-11 flex-none px-6 text-[15px]"
+              disabled={make.isPending}
+              onClick={() => setConfirmNew(true)}
+            >
+              {make.isPending ? "Writing, 1 to 3 minutes..." : "Write a new week"}
+            </LightButton>
+          )}
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
+
+        {s.pastWeeks.length > 0 && (
+          <section className="flex flex-col gap-3">
+            <span className="label-caps ml-2 !text-[13px] !text-[#6E6E73]">Earlier weeks</span>
+            {s.pastWeeks.map((w) => (
+              <details key={w.id} className="glass rounded-[22px] px-6 py-4">
+                <summary className="cursor-pointer text-[15px] font-medium">
+                  Week of {w.week_start} · {w.posts.filter((p) => p.status === "posted").length} of{" "}
+                  {w.posts.length} posted
+                </summary>
+                <div className="mt-3 flex flex-col gap-2">
+                  {w.posts.map((p) => (
+                    <Link
+                      key={p.id}
+                      to="/post/$id"
+                      params={{ id: p.id }}
+                      className="flex items-center justify-between gap-3 text-[15px] hover:underline"
+                    >
+                      <span className="min-w-0 truncate">
+                        {p.day} · {p.title}
+                      </span>
+                      <span className="flex-none text-[13px] capitalize text-[#6E6E73]">
+                        {p.status}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </details>
+            ))}
+          </section>
+        )}
       </main>
     </Page>
   );

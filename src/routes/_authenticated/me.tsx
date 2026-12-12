@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTrack } from "@/lib/use-track";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { format } from "date-fns";
@@ -13,6 +13,7 @@ import {
   deleteMemory,
   deleteMyData,
   deleteStory,
+  talkAgain,
   updateBrandLine,
 } from "@/lib/app.functions";
 import { useAuthSession } from "@/lib/auth-context";
@@ -132,7 +133,9 @@ function MePage() {
         )}
         {s && tab === "brand" && <BrandTab lines={s.lines} />}
         {s && tab === "memory" && <MemoryTab memory={s.memory} stories={s.stories} />}
-        {s && tab === "account" && <AccountTab email={s.email} />}
+        {s && tab === "account" && (
+          <AccountTab email={s.email} triesLeft={s.triesLeft} accounts={s.accounts} />
+        )}
       </main>
     </Page>
   );
@@ -392,10 +395,30 @@ function MemoryTab({
   );
 }
 
-function AccountTab({ email }: { email: string }) {
+function AccountTab({
+  email,
+  triesLeft,
+  accounts,
+}: {
+  email: string;
+  triesLeft: number;
+  accounts: Array<{ platform: string; handle: string; is_role_model: boolean }>;
+}) {
   const { signOut } = useAuthSession();
   const fn = useServerFn(deleteMyData);
+  const again = useServerFn(talkAgain);
+  const navigate = useNavigate();
+  const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
+  const [confirmCall, setConfirmCall] = useState(false);
+  const callAgain = useMutation({
+    mutationFn: () => again(),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["app-state"] });
+      await navigate({ to: "/call" });
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const del = useMutation({
     mutationFn: () => fn(),
     onSuccess: async () => {
@@ -415,6 +438,54 @@ function AccountTab({ email }: { email: string }) {
         <LightButton className="h-10 px-5 text-[15px]" onClick={() => void signOut()}>
           Log out
         </LightButton>
+      </div>
+      <div className="glass flex flex-col gap-3 rounded-[24px] px-7 py-6">
+        <span className="heading-2">Your profiles</span>
+        <div className="flex flex-col gap-1 text-[15px] text-[#3A3A3C]">
+          {accounts.map((a) => (
+            <span key={a.platform + a.handle} className="break-all">
+              <b className="font-medium capitalize">{a.platform}</b>
+              {a.is_role_model ? " (someone you look up to)" : ""}: {a.handle}
+            </span>
+          ))}
+        </div>
+        <Link
+          to="/profiles"
+          search={{ edit: true }}
+          className="glass inline-flex h-10 items-center self-start rounded-full px-5 text-[15px] font-medium"
+        >
+          Change profiles
+        </Link>
+      </div>
+      <div className="glass flex flex-col gap-3 rounded-[24px] px-7 py-6">
+        <span className="heading-2">Talk to Charvi again</span>
+        <p className="text-[15px] leading-relaxed text-[#6E6E73]">
+          {triesLeft > 0
+            ? `If your first call was cut short or things have changed, you can talk again. You have ${triesLeft} of 3 calls left. Your posts and memory are kept, and you can update your gap after.`
+            : "You've used all 3 calls in this beta. To talk again, reach out to Jake at jakestevemartin@gmail.com."}
+        </p>
+        {triesLeft > 0 &&
+          (confirmCall ? (
+            <div className="flex flex-wrap gap-2">
+              <LightButton
+                className="h-10 px-5 text-[15px] font-semibold"
+                disabled={callAgain.isPending}
+                onClick={() => callAgain.mutate()}
+              >
+                {callAgain.isPending ? "Getting ready..." : "Yes, start a new call"}
+              </LightButton>
+              <LightButton className="h-10 px-5 text-[15px]" onClick={() => setConfirmCall(false)}>
+                Cancel
+              </LightButton>
+            </div>
+          ) : (
+            <LightButton
+              className="h-10 self-start px-5 text-[15px]"
+              onClick={() => setConfirmCall(true)}
+            >
+              Talk to Charvi again
+            </LightButton>
+          ))}
       </div>
       <div className="glass flex flex-col gap-3 rounded-[24px] px-7 py-6">
         <span className="heading-2">Delete my data</span>

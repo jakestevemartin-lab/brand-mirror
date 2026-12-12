@@ -30,7 +30,7 @@ function AuthenticatedLayout() {
   return (
     <>
       <Outlet />
-      {!isAdmin && <FeedbackButton />}
+      {!isAdmin && !path.startsWith("/call") && <FeedbackButton />}
     </>
   );
 }

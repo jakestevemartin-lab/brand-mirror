@@ -47,9 +47,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
-        <h1 className="heading-2">
-          This page didn't load
-        </h1>
+        <h1 className="heading-2">This page didn't load</h1>
         <p className="mt-2 text-sm text-muted-foreground">
           Something went wrong on our end. You can try refreshing or head back home.
         </p>
@@ -85,7 +83,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:title", content: "Brand Mirror" },
       { property: "og:description", content: "Personal branding for founders." },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Brand Mirror" },
+      { property: "og:url", content: "https://founder-brand-reflection.lovable.app/" },
+      { property: "og:image", content: "https://founder-brand-reflection.lovable.app/og.jpg" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      {
+        property: "og:image:alt",
+        content: "Brand Mirror: talk to Charvi, your AI brand strategist.",
+      },
       { name: "twitter:card", content: "summary_large_image" },
+      { name: "twitter:image", content: "https://founder-brand-reflection.lovable.app/og.jpg" },
     ],
     links: [
       { rel: "preconnect", href: "https://fonts.googleapis.com" },

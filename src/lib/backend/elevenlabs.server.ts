@@ -26,8 +26,11 @@ export async function getSignedUrl() {
 }
 
 export type CallResult =
-  | { ready: false }
+  | { ready: false; short?: boolean }
   | { ready: true; fields: Record<string, string>; summary: string; transcript: string };
+
+/** Calls shorter than this are not enough to build a brand on. */
+export const MIN_CALL_SECS = 45;
 
 export async function getConversation(
   conversationId: string,
@@ -50,10 +53,15 @@ export async function getConversation(
       data_collection_results?: Record<string, { value?: unknown }>;
     };
     transcript?: Array<{ role: string; message?: string | null }>;
+    metadata?: { call_duration_secs?: number };
   };
-  if (c.agent_id && c.agent_id !== agentId)
-    throw new UserFacingError("That call doesn't belong to this app.");
+  // A call only ever goes to the person who made it. Every call is started with their user id.
+  if (c.agent_id !== agentId || !c.user_id || c.user_id !== expectedUserId) {
+    console.error("[elevenlabs] call ownership mismatch");
+    throw new UserFacingError("We couldn't find your call. Please talk to Charvi again.");
+  }
   if (c.status !== "done" && c.status !== "failed") return { ready: false };
+  if ((c.metadata?.call_duration_secs ?? 0) < MIN_CALL_SECS) return { ready: false, short: true };
 
   const fields: Record<string, string> = {};
   for (const [k, v] of Object.entries(c.analysis?.data_collection_results ?? {})) {

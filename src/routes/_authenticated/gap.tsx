@@ -13,7 +13,7 @@ import {
   Thinking,
   useAppState,
 } from "@/components/brand/shell";
-import { generateGap, pollScrapes } from "@/lib/app.functions";
+import { findLane, generateGap, getAppState, pollScrapes } from "@/lib/app.functions";
 import type { GapData } from "@/lib/types";
 import { brandHead } from "@/lib/route-metadata";
 
@@ -43,16 +43,20 @@ function GapPage() {
     else if (s.nextStep === "call") void navigate({ to: "/call", replace: true });
   }, [s, navigate]);
 
+  const lane = useServerFn(findLane);
+  const fetchState = useServerFn(getAppState);
+
   async function run() {
     setError(null);
     try {
-      // Let profile reading finish first (up to about two minutes).
+      // Look for people in their space (its own short request), then let every read finish.
+      await lane().catch(() => undefined);
       for (let i = 0; i < 24; i++) {
         const r = await poll();
         if (!r.pending) break;
         await new Promise((res) => setTimeout(res, 5000));
       }
-      await generate();
+      await generateAndWait(generate, fetchState);
       await qc.invalidateQueries({ queryKey: ["app-state"] });
     } catch (e) {
       setError((e as Error).message);
@@ -82,10 +86,13 @@ function GapPage() {
         ) : (
           <Thinking
             title="Working out your gap"
+            stepSecs={40}
+            hint="This usually takes 2 to 4 minutes. Keep this page open."
             lines={[
-              "Reading your posts.",
-              "Comparing them with what you told me.",
-              "Finding people in your lane.",
+              "Reading your posts on every platform.",
+              "Finding people in your space.",
+              "Comparing your posts with what you told me.",
+              "Writing your gap and your first moves.",
             ]}
           />
         )}
@@ -96,23 +103,44 @@ function GapPage() {
   return (
     <Page>
       <AppHeader name={s.name} />
-      {(s.gap as { stale?: boolean }).stale && <RefreshGap />}
+      {(s.gap.callNewer || s.gap.stale) && <RefreshGap afterCall={s.gap.callNewer} />}
+      <ProfilesRead reads={s.reads} />
       <GapView data={s.gap.data} name={s.name} isNew={s.gap.verdict === "new"} />
     </Page>
   );
 }
 
-/** A profile finished reading after the gap was written: offer to redo the gap with everything. */
-function RefreshGap() {
+/** Asks for the gap until it exists. If another request is already writing it (a refresh or a
+ * second tab), waits for that one instead of starting it again. */
+async function generateAndWait(
+  generate: () => Promise<{ ok: boolean; busy?: boolean }>,
+  fetchState: () => Promise<{ gap: { created_at: string | null } | null }>,
+) {
+  const before = (await fetchState()).gap?.created_at ?? null;
+  const r = await generate();
+  if (!r.busy) return;
+  for (let i = 0; i < 48; i++) {
+    await new Promise((res) => setTimeout(res, 5000));
+    const now = (await fetchState()).gap?.created_at ?? null;
+    if (now && now !== before) return;
+  }
+  throw new Error("Your gap is taking longer than usual. Please try again in a minute.");
+}
+
+/** Something changed after the gap was written: a new call, or a profile read that finished late. */
+function RefreshGap({ afterCall }: { afterCall: boolean }) {
   const qc = useQueryClient();
   const poll = useServerFn(pollScrapes);
   const generate = useServerFn(generateGap);
+  const lane = useServerFn(findLane);
+  const fetchState = useServerFn(getAppState);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
     void (async () => {
+      if (afterCall) await lane().catch(() => undefined);
       for (let i = 0; i < 12 && alive; i++) {
         const r = await poll().catch(() => ({ pending: true }));
         if (!r.pending) break;
@@ -123,14 +151,19 @@ function RefreshGap() {
     return () => {
       alive = false;
     };
-  }, [poll]);
+  }, [poll, lane, afterCall]);
   if (!ready) return null;
   return (
     <section className="glass mx-auto mt-6 flex max-w-[1200px] flex-col items-start justify-between gap-4 rounded-[24px] px-6 py-5 sm:flex-row sm:items-center">
       <div className="flex flex-col gap-1">
-        <span className="text-[17px] font-semibold">I&apos;ve now read all your profiles.</span>
+        <span className="text-[17px] font-semibold">
+          {afterCall ? "You talked to me again." : "I've read more since this gap was written."}
+        </span>
         <span className="text-[15px] text-[#6E6E73]">
-          This gap was written before one of them finished. Update it so it covers every platform.
+          {afterCall
+            ? "Update your gap so it uses our new conversation."
+            : "Update it so it covers everything I've read."}{" "}
+          It takes 2 to 4 minutes.
         </span>
         {err && <span className="text-[14px] text-[#B42318]">{err}</span>}
       </div>
@@ -141,7 +174,7 @@ function RefreshGap() {
           setBusy(true);
           setErr(null);
           try {
-            await generate();
+            await generateAndWait(generate, fetchState);
             await qc.invalidateQueries({ queryKey: ["app-state"] });
           } catch (e) {
             setErr((e as Error).message);
@@ -153,6 +186,40 @@ function RefreshGap() {
       >
         {busy ? "Updating..." : "Update my gap"}
       </button>
+    </section>
+  );
+}
+
+/** Shows what each profile read found, so a typo or a private account is caught. */
+function ProfilesRead({
+  reads,
+}: {
+  reads: Array<{ platform: string; status: string; name: string; posts: number }>;
+}) {
+  if (!reads.length) return null;
+  const problem = reads.some((r) => r.status === "failed" || (r.status === "done" && !r.posts));
+  return (
+    <section className="mx-auto mt-6 flex max-w-[1200px] flex-wrap items-center gap-2 text-[14px]">
+      <span className="text-[#6E6E73]">I read:</span>
+      {reads.map((r) => (
+        <span key={r.platform} className="glass rounded-full px-3.5 py-1.5">
+          <b className="font-semibold">{PLATFORM_NAMES[r.platform] ?? r.platform}</b>{" "}
+          {r.status === "running"
+            ? "still reading"
+            : r.status === "failed"
+              ? "couldn't be read"
+              : r.posts
+                ? `${r.name ? `${r.name}, ` : ""}${r.posts} posts`
+                : "no posts found at that handle"}
+        </span>
+      ))}
+      <Link
+        to="/profiles"
+        search={{ edit: true }}
+        className={`rounded-full px-3.5 py-1.5 font-medium underline-offset-2 hover:underline ${problem ? "text-[#B42318]" : "text-[#6E6E73]"}`}
+      >
+        {problem ? "Not you? Fix your profiles" : "Not you? Change profiles"}
+      </Link>
     </section>
   );
 }
@@ -278,7 +345,7 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
               style={{ left: `${data.wantPos}%` }}
             />
             <div
-              className="absolute top-[84px] flex w-[240px] flex-col gap-1"
+              className="absolute top-[84px] flex w-[min(240px,40vw)] flex-col gap-1"
               style={{ left: `${data.todayPos}%`, transform: `translateX(${ts})`, textAlign: ta }}
             >
               <span className="label-caps">How people see you</span>
@@ -287,7 +354,7 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
               </span>
             </div>
             <div
-              className="absolute top-[84px] flex w-[240px] flex-col gap-1"
+              className="absolute top-[84px] flex w-[min(240px,40vw)] flex-col gap-1"
               style={{ left: `${data.wantPos}%`, transform: `translateX(${ws})`, textAlign: wa }}
             >
               <span className="label-caps !text-foreground">How you want to be seen</span>
@@ -420,8 +487,8 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
         </span>
         {data.peers.length === 0 ? (
           <div className="glass rounded-[28px] p-7 text-[16px] text-[#3A3A3C]">
-            I couldn&apos;t find people your size in your lane yet. That&apos;s common when an
-            account is new. As you post, I&apos;ll keep looking.
+            I couldn&apos;t find people posting in your space well enough to show you yet. Add
+            someone you look up to from your account page and I&apos;ll learn from them.
           </div>
         ) : (
           <div className="grid gap-4 md:grid-cols-3">
@@ -482,7 +549,7 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
                     rel="noreferrer"
                     className="rounded-full border border-white/90 bg-white/70 px-3.5 py-[7px] text-[13px] font-medium"
                   >
-                    Instagram ↗
+                    {r.platform === "linkedin" ? "LinkedIn" : "Instagram"} ↗
                   </a>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -510,6 +577,17 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
             ))}
           </div>
         </section>
+      )}
+
+      {data.roleModelsMissing && data.roleModelsMissing.length > 0 && (
+        <p className="glass mt-6 rounded-[20px] px-6 py-4 text-[15px] text-[#3A3A3C]">
+          I couldn&apos;t read {data.roleModelsMissing.join(", ")}. The account may be private or
+          the handle may be off. You can change it from{" "}
+          <Link to="/profiles" search={{ edit: true }} className="font-medium underline">
+            your profiles
+          </Link>
+          .
+        </p>
       )}
 
       {/* How to close it */}
@@ -552,10 +630,10 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
       <section className="glass mt-10 flex flex-col items-start justify-between gap-6 rounded-[36px] p-10 sm:flex-row sm:items-center sm:px-[52px]">
         <div className="flex flex-col gap-2">
           <span className="serif text-[46px] leading-none">
-            {isNew ? "Your first week is ready." : "Your week is ready."}
+            {isNew ? "Next: your first week." : "Next: your week."}
           </span>
           <span className="text-[17px] text-[#6E6E73]">
-            A week of posts, built on these 3 moves. Ready to copy and post.
+            Posts built on these 3 moves, ready to copy and post. Charvi writes them next.
           </span>
         </div>
         <Link

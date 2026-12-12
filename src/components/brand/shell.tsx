@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -199,16 +199,111 @@ export function LightButton({
   );
 }
 
-export function Thinking({ title, lines }: { title: string; lines: string[] }) {
+/** A long wait: steps tick on as time passes, with honest timing and a running clock. */
+export function Thinking({
+  title,
+  lines,
+  hint = "This usually takes 2 to 3 minutes. Keep this page open.",
+  stepSecs = 25,
+}: {
+  title: string;
+  lines: string[];
+  hint?: string;
+  stepSecs?: number;
+}) {
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setSecs((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const current = Math.min(lines.length - 1, Math.floor(secs / stepSecs));
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
   return (
-    <div className="mx-auto flex max-w-xl flex-col items-center gap-6 pt-24 text-center">
+    <div className="mx-auto flex max-w-xl flex-col items-center gap-6 px-2 pt-24 text-center">
       <CharviPortrait mood="thinking" size={200} pulse />
       <h1 className="heading-1 !leading-[1.1]">{title}</h1>
-      <div className="flex flex-col gap-1 text-[17px] text-muted-foreground">
-        {lines.map((l) => (
-          <span key={l}>{l}</span>
+      <div className="flex flex-col gap-1.5 text-[17px]">
+        {lines.map((l, i) => (
+          <span
+            key={l}
+            className={
+              i < current
+                ? "text-muted-foreground"
+                : i === current
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground/50"
+            }
+          >
+            {i < current ? "✓ " : ""}
+            {l}
+          </span>
         ))}
       </div>
+      <span className="text-[14px] text-muted-foreground">
+        {hint} <span className="tabular-nums">{clock}</span>
+      </span>
+    </div>
+  );
+}
+
+/** Copies text, with a fallback for in-app browsers where the clipboard API is blocked. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const el = document.createElement("textarea");
+      el.value = text;
+      el.setAttribute("readonly", "");
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      el.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(el);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/** LinkedIn, Instagram and Facebook open links in their own browser, where the mic often fails. */
+export function inAppBrowserName(): string | null {
+  if (typeof navigator === "undefined") return null;
+  const ua = navigator.userAgent;
+  if (/LinkedInApp/i.test(ua)) return "LinkedIn";
+  if (/Instagram/i.test(ua)) return "Instagram";
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return "Facebook";
+  return null;
+}
+
+export function InAppNotice({ className }: { className?: string }) {
+  const [app, setApp] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setApp(inAppBrowserName()), []);
+  if (!app) return null;
+  return (
+    <div className={cn("glass flex flex-col gap-3 rounded-2xl px-5 py-4 text-left", className)}>
+      <span className="text-[15px] font-semibold">Open this in Safari or Chrome</span>
+      <span className="text-[14px] leading-snug text-muted-foreground">
+        You&apos;re in {app}&apos;s built-in browser, where Charvi often can&apos;t hear you. Tap
+        the ••• menu and choose &ldquo;Open in browser&rdquo;, or copy the link and paste it there.
+      </span>
+      <button
+        type="button"
+        onClick={async () => {
+          if (await copyText(window.location.href)) {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1600);
+          }
+        }}
+        className="glass h-10 cursor-pointer self-start rounded-full px-4 text-sm font-medium"
+      >
+        {copied ? "Link copied" : "Copy link"}
+      </button>
     </div>
   );
 }

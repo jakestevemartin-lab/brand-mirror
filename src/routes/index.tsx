@@ -12,7 +12,7 @@ export const Route = createFileRoute("/")({
         content:
           "Personal branding for founders. Talk to Charvi for 8 minutes and see what to post this week.",
       },
-      { property: "og:title", content: "Brand Mirror" },
+      { property: "og:title", content: "Brand Mirror: your story is your brand" },
       {
         property: "og:description",
         content:
@@ -56,7 +56,10 @@ function Index() {
           Get started
         </Link>
         <span className="text-sm text-muted-foreground">
-          Personal branding for founders · Free to try · Delete your data anytime
+          Personal branding for founders · Free beta · Delete your data anytime ·{" "}
+          <Link to="/privacy" className="underline">
+            Privacy
+          </Link>
         </span>
       </main>
     </Page>

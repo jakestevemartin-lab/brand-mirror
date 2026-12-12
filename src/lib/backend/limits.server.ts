@@ -13,7 +13,8 @@ const LIMITS: Record<UsageKind, { max: number; windowHours: number; message: str
   call_start: {
     max: 3,
     windowHours: 24 * 365,
-    message: "You've used all your tries to talk to Charvi.",
+    message:
+      "You've used all 3 calls with Charvi. To talk again, reach out to Jake at jakestevemartin@gmail.com.",
   },
   // Every request for a call link, connected or not. Stops endless retries.
   call_attempt: {
@@ -24,7 +25,8 @@ const LIMITS: Record<UsageKind, { max: number; windowHours: number; message: str
   gap: {
     max: 3,
     windowHours: 24 * 365,
-    message: "Your brand gap has already been worked out. It refreshes as you post.",
+    message:
+      "You've made 3 brand gaps, the most for this beta. To get another, reach out to Jake at jakestevemartin@gmail.com.",
   },
   week: {
     max: 3,
@@ -108,15 +110,60 @@ export async function spendAllowance(userId: string, kind: UsageKind) {
 
   const limit = LIMITS[kind];
   const since = new Date(Date.now() - limit.windowHours * 3600 * 1000).toISOString();
+  // Gaps and weeks count what was actually made, so a failed attempt never uses up an allowance.
+  const table = kind === "gap" ? "gap_reports" : kind === "week" ? "weeks" : null;
+  const { count } = table
+    ? await supabaseAdmin
+        .from(table)
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .gte("created_at", since)
+    : await supabaseAdmin
+        .from("usage_events")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", userId)
+        .eq("kind", kind)
+        .gte("created_at", since);
+  if ((count ?? 0) >= limit.max) throw new UserFacingError(limit.message);
+
+  const id = crypto.randomUUID();
+  await supabaseAdmin.from("usage_events").insert({ id, user_id: userId, kind, units: 1 });
+  return id;
+}
+
+/** Gives back a usage record when the work it paid for failed, so a retry can start at once. */
+export async function releaseUsage(id: string | undefined) {
+  if (!id) return;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  await supabaseAdmin.from("usage_events").delete().eq("id", id);
+}
+
+/** How many more real calls (45 seconds or more) this person can have with Charvi. */
+export async function callTriesLeft(userId: string) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { count } = await supabaseAdmin
+    .from("usage_events")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("kind", "call_start");
+  return Math.max(0, LIMITS.call_start.max - (count ?? 0));
+}
+
+/** True when the same kind of work was started in the last few minutes and has not landed yet
+ * (for example a refresh while the gap was being written), so it is not started twice. */
+export async function startedRecently(userId: string, kind: UsageKind, sinceIso: string | null) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const windowStart = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  const since = sinceIso && sinceIso > windowStart ? sinceIso : windowStart;
   const { count } = await supabaseAdmin
     .from("usage_events")
     .select("id", { count: "exact", head: true })
     .eq("user_id", userId)
     .eq("kind", kind)
-    .gte("created_at", since);
-  if ((count ?? 0) >= limit.max) throw new UserFacingError(limit.message);
-
-  await supabaseAdmin
-    .from("usage_events")
-    .insert({ id: crypto.randomUUID(), user_id: userId, kind, units: 1 });
+    .gt("created_at", since);
+  return (count ?? 0) > 0;
 }
+
+export const LIMIT_MESSAGES = {
+  call_start: LIMITS.call_start.message,
+};

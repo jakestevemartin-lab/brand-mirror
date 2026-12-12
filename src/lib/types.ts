@@ -48,7 +48,10 @@ export type GapData = {
     borrow: string;
     takes?: Array<{ their_post: string; your_take: string }>;
     url: string;
+    platform?: "instagram" | "linkedin";
   }>;
+  /** Role models we could not read (private, wrong handle, or the read failed). */
+  roleModelsMissing?: string[];
   conversations?: Array<Record<string, string>>;
   platforms?: Array<{
     platform: string;

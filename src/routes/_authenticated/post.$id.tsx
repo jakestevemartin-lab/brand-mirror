@@ -11,6 +11,7 @@ import {
   AppHeader,
   CHARVI,
   charviFace,
+  copyText,
   DarkButton,
   ErrorNote,
   LightButton,
@@ -36,7 +37,10 @@ function CopyBlock({ label, text, hint }: { label: string; text: string; hint?: 
         <button
           type="button"
           onClick={async () => {
-            await navigator.clipboard.writeText(text);
+            if (!(await copyText(text))) {
+              toast.error("Couldn't copy here. Press and hold the text to copy it.");
+              return;
+            }
             track("copy", { what: label });
             setCopied(true);
             setTimeout(() => setCopied(false), 1600);
@@ -46,7 +50,9 @@ function CopyBlock({ label, text, hint }: { label: string; text: string; hint?: 
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <p className="whitespace-pre-line text-base leading-relaxed text-[#3A3A3C]">{text}</p>
+      <p className="select-text whitespace-pre-line text-base leading-relaxed text-[#3A3A3C]">
+        {text}
+      </p>
       {hint && <span className="text-[13px] text-[#6E6E73]">{hint}</span>}
     </div>
   );
@@ -183,7 +189,9 @@ function PostPage() {
 
   const s = state.data;
   if (!s) return <Page />;
-  const p = s.posts.find((x) => x.id === id);
+  const p =
+    s.posts.find((x) => x.id === id) ??
+    s.pastWeeks.flatMap((w) => w.posts).find((x) => x.id === id);
   if (!p) {
     return (
       <Page>

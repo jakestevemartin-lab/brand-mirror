@@ -8,6 +8,7 @@ import { ConversationProvider, useConversation } from "@elevenlabs/react";
 import {
   CharviPortrait,
   DarkButton,
+  InAppNotice,
   LightButton,
   Page,
   useAppState,
@@ -25,7 +26,7 @@ export const Route = createFileRoute("/_authenticated/call")({
   ),
 });
 
-type Phase = "idle" | "connecting" | "live" | "finishing";
+type Phase = "idle" | "connecting" | "live" | "finishing" | "failed";
 
 function CallPage() {
   const navigate = useNavigate();
@@ -44,7 +45,8 @@ function CallPage() {
 
   const goFinish = useCallback(async () => {
     setPhase("finishing");
-    for (let i = 0; i < 40; i++) {
+    setNote(null);
+    for (let i = 0; i < 45; i++) {
       try {
         const r = await finish();
         if (r.ready) {
@@ -52,15 +54,38 @@ function CallPage() {
           await navigate({ to: "/gap", replace: true });
           return;
         }
+        if (r.none) {
+          setPhase("idle");
+          return;
+        }
+        if (r.short) {
+          setNote(
+            "That call was under a minute, so it didn't count as one of your calls. Start again when you're ready.",
+          );
+          setPhase("idle");
+          await qc.invalidateQueries({ queryKey: ["app-state"] });
+          return;
+        }
       } catch (e) {
         setNote((e as Error).message);
-        setPhase("idle");
+        setPhase("failed");
         return;
       }
       await new Promise((r) => setTimeout(r, 4000));
     }
-    setNote("Charvi is still writing up your call. Refresh this page in a minute.");
+    setNote("Charvi is taking longer than usual to write up your call. Try again in a minute.");
+    setPhase("failed");
   }, [finish, navigate, qc]);
+
+  // Came back after closing the tab mid write-up: finish the call they already had.
+  // Only judged once, from what the page first loads, so a live call is never mistaken for one.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (!state.data || resumed.current) return;
+    resumed.current = true;
+    const b = state.data.brand;
+    if (b && !b.call_completed_at && b.call_conversation_id) void goFinish();
+  }, [state.data, goFinish]);
 
   const conversation = useConversation({
     onConnect: ({ conversationId }) => {
@@ -76,20 +101,17 @@ function CallPage() {
       if (!wasConnected) {
         track("call_failed");
         setNote(
-          "Charvi couldn't pick up just now. This didn't use one of your tries. Please try again in a few minutes.",
+          "Charvi couldn't pick up just now. This didn't use one of your calls. Please try again in a few minutes.",
         );
-        setPhase("idle");
-        return;
-      }
-      if (talked < 45000 && !userEnded.current) {
-        setNote("The call dropped before we got going. You can start again.");
         setPhase("idle");
         return;
       }
       if (talked < 45000) {
         track("call_short");
         setNote(
-          "That was a short one. Charvi needs a few minutes with you to get it right. Start again when you're ready.",
+          userEnded.current
+            ? "That was a short one, so it didn't count as one of your calls. Charvi needs a few minutes with you. Start again when you're ready."
+            : "The call dropped before we got going. It didn't count as one of your calls. You can start again.",
         );
         setPhase("idle");
         userEnded.current = false;
@@ -132,9 +154,13 @@ function CallPage() {
     setNote(null);
     userEnded.current = false;
     try {
-      await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("no mic");
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
     } catch {
-      setNote("Charvi needs your microphone. Allow it in your browser and try again.");
+      setNote(
+        "Charvi can't hear you yet. Allow the microphone for this site. If you opened this from LinkedIn or Instagram, open it in Safari or Chrome instead.",
+      );
       return;
     }
     setPhase("connecting");
@@ -149,24 +175,28 @@ function CallPage() {
 
   const live = phase === "live";
   const title =
-    phase === "finishing"
-      ? "Writing up our chat"
-      : live
-        ? conversation.isSpeaking
-          ? "Charvi is talking"
-          : "Listening..."
-        : "Tell me your story";
+    phase === "failed"
+      ? "Your call is saved"
+      : phase === "finishing"
+        ? "Writing up our chat"
+        : live
+          ? conversation.isSpeaking
+            ? "Charvi is talking"
+            : "Listening..."
+          : "Tell me your story";
   const sub =
-    phase === "finishing"
-      ? "Give me a few seconds. I'm turning what you said into your brand gap."
-      : live
-        ? "Talk like you would to a friend. I'm reading your posts in the background."
-        : "I'll ask about you, your goals and what you love to talk about. I'm reading your posts in the background.";
+    phase === "failed"
+      ? "Writing it up hit a snag. Your call isn't lost, and trying again doesn't use one of your calls."
+      : phase === "finishing"
+        ? "This takes about a minute. I'm turning what you said into your brand gap. Keep this page open."
+        : live
+          ? "Talk like you would to a friend. I'm reading your posts in the background."
+          : "I'll ask about you, your goals and what you love to talk about. I'm reading your posts in the background.";
 
   return (
     <Page className="flex min-h-screen flex-col items-center text-center">
       <span className="mt-8 text-[13px] text-muted-foreground">
-        {live ? "Live" : "About 8 minutes"}
+        {live ? "Live" : "About 8 to 10 minutes"}
       </span>
       <div className="flex flex-1 flex-col items-center justify-center gap-6 py-12">
         <div className="flex flex-col items-center gap-3">
@@ -187,11 +217,29 @@ function CallPage() {
       <div className="mb-10 flex w-full max-w-[360px] flex-col gap-3">
         {phase === "idle" && (
           <>
-            <DarkButton onClick={() => void begin()}>Start talking</DarkButton>
-            <span className="text-[13px] text-muted-foreground">
-              One conversation per account. Find a quiet spot.
+            <InAppNotice />
+            <DarkButton onClick={() => void begin()} disabled={!state.data}>
+              Start talking
+            </DarkButton>
+            <span className="text-[13px] leading-snug text-muted-foreground">
+              Find a quiet spot.{" "}
+              {state.data
+                ? state.data.triesLeft === 3
+                  ? "You get up to 3 calls. Calls under a minute don't count."
+                  : `${state.data.triesLeft} of 3 calls left. Calls under a minute don't count.`
+                : ""}
+            </span>
+            <span className="text-[12px] leading-snug text-muted-foreground">
+              The call is recorded and turned into a transcript so Charvi can build your plan. You
+              can delete it anytime from your account.{" "}
+              <a href="/privacy" target="_blank" className="underline">
+                Privacy
+              </a>
             </span>
           </>
+        )}
+        {phase === "failed" && (
+          <DarkButton onClick={() => void goFinish()}>Try writing it up again</DarkButton>
         )}
         {phase === "connecting" && <DarkButton disabled>Connecting...</DarkButton>}
         {live && (

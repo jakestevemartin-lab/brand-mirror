@@ -36,6 +36,16 @@ export const Route = createFileRoute("/sign-in")({
 
 type Step = "email" | "code";
 
+/** Plain words for the sign-in errors people actually hit. */
+function friendly(message: string) {
+  const m = message.toLowerCase();
+  if (m.includes("rate") || m.includes("too many") || m.includes("seconds"))
+    return "Too many codes asked for just now. Wait a minute, then try again.";
+  if (m.includes("expired") || m.includes("invalid") || m.includes("token"))
+    return "That code didn't work. Check it, or tap Resend code for a new one.";
+  return message;
+}
+
 function SignInPage() {
   const { next } = Route.useSearch();
   const destination = !next || next === "/" ? "/gap" : next;
@@ -77,7 +87,7 @@ function SignInPage() {
     setSubmitting(false);
 
     if (error) {
-      setErrorMessage(error.message);
+      setErrorMessage(friendly(error.message));
       return;
     }
 
@@ -106,7 +116,7 @@ function SignInPage() {
     setSubmitting(false);
 
     if (error) {
-      setErrorMessage(error.message);
+      setErrorMessage(friendly(error.message));
       return;
     }
 
@@ -127,7 +137,7 @@ function SignInPage() {
     setSubmitting(false);
 
     if (error) {
-      setErrorMessage(error.message);
+      setErrorMessage(friendly(error.message));
       return;
     }
 
@@ -153,7 +163,10 @@ function SignInPage() {
               </p>
               <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
                 This is a free beta. We look at how people use Brand Mirror to make it better. You
-                can delete your data anytime.
+                can delete your data anytime.{" "}
+                <Link to="/privacy" className="underline">
+                  Privacy
+                </Link>
               </p>
 
               <form onSubmit={handleSendCode} noValidate className="mt-7 space-y-5">
@@ -199,7 +212,8 @@ function SignInPage() {
               <h1 className="heading-1">Check your inbox</h1>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 We sent a 6-digit code to{" "}
-                <span className="font-medium text-foreground">{email}</span>.
+                <span className="font-medium text-foreground">{email}</span>. It can take a minute.
+                Not there? Check your spam or promotions folder.
               </p>
 
               <form onSubmit={handleVerifyCode} noValidate className="mt-7 space-y-5">
