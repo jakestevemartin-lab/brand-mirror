@@ -64,6 +64,13 @@
       "when": 1797067003223,
       "tag": "0008_create_insert_only_product_events",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797067497741,
+      "tag": "0009_add_post_format_details",
+      "breakpoints": true
     }
   ]
 }

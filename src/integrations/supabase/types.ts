@@ -206,6 +206,7 @@ export type Database = {
           caption: string | null
           created_at: string | null
           day: string
+          details: Json | null
           format: string
           id: string
           image_prompt: string | null
@@ -230,6 +231,7 @@ export type Database = {
           caption?: string | null
           created_at?: string | null
           day: string
+          details?: Json | null
           format: string
           id?: string
           image_prompt?: string | null
@@ -253,6 +255,7 @@ export type Database = {
           caption?: string | null
           created_at?: string | null
           day?: string
+          details?: Json | null
           format?: string
           id?: string
           image_prompt?: string | null

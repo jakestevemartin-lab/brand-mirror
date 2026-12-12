@@ -83,6 +83,10 @@ WITH owned(table_name, commands) AS (
     WHERE conrelid = 'public.posts'::regclass AND contype = 'c'
       AND pg_get_constraintdef(oid) LIKE '%ARRAY[''ready''::text, ''posted''::text, ''skipped''::text]%')
   UNION ALL
+  SELECT 'posts: nullable jsonb details without default', EXISTS (
+    SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'posts'
+      AND column_name = 'details' AND data_type = 'jsonb' AND is_nullable = 'YES' AND column_default IS NULL)
+  UNION ALL
   SELECT 'posts: week deletion cascades', EXISTS (SELECT 1 FROM pg_constraint
     WHERE conrelid = 'public.posts'::regclass AND confrelid = 'public.weeks'::regclass
       AND contype = 'f' AND confdeltype = 'c')

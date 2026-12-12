@@ -1,5 +1,9 @@
 # Database foundation
 
+## Post format details
+- [x] Add nullable JSON details to posts without a default or access-rule changes.
+- [x] Add the column contract check; all 93 live database checks pass.
+
 ## Product analytics events
 - [x] Create events with insert-own-only access, explicit grants, defaults, validation, and indexes.
 - [x] Add eight dedicated events checks; all 92 live database contract checks pass.
