@@ -866,6 +866,15 @@ export const generateWeek = createServerFn({ method: "POST" })
         .from("gap_reports")
         .select("id", { count: "exact", head: true });
       if (!gapCount) throw new UserFacingError("Your brand gap comes first. Then the week.");
+      // Two tabs or a remount can ask twice. One week per two minutes.
+      const { data: lastWeek } = await supabase
+        .from("weeks")
+        .select("created_at")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (lastWeek && Date.now() - Date.parse(lastWeek.created_at as string) < 120000)
+        return { ok: true };
       await spendAllowance(userId, "week");
 
       const { stageFor } = await import("@/lib/backend/playbook.server");
