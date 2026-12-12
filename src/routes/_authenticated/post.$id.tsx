@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTrack } from "@/lib/use-track";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -26,6 +27,7 @@ export const Route = createFileRoute("/_authenticated/post/$id")({
 
 function CopyBlock({ label, text, hint }: { label: string; text: string; hint?: string }) {
   const [copied, setCopied] = useState(false);
+  const track = useTrack();
   return (
     <div className="glass flex flex-col gap-3.5 rounded-[22px] px-6 py-[22px]">
       <div className="flex items-center justify-between gap-3">
@@ -34,6 +36,7 @@ function CopyBlock({ label, text, hint }: { label: string; text: string; hint?: 
           type="button"
           onClick={async () => {
             await navigator.clipboard.writeText(text);
+            track("copy", { what: label });
             setCopied(true);
             setTimeout(() => setCopied(false), 1600);
           }}
@@ -63,9 +66,13 @@ const PLAY_LABELS: Record<string, string> = {
 function StoryQuestion({ id, question }: { id: string; question: string }) {
   const qc = useQueryClient();
   const fn = useServerFn(answerStory);
+  const track = useTrack();
   const [answer, setAnswer] = useState("");
   const save = useMutation({
-    mutationFn: () => fn({ data: { id, answer } }),
+    mutationFn: () => {
+      track("answer_story");
+      return fn({ data: { id, answer } });
+    },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["app-state"] });
       toast.success("Saved. Charvi rewrote the post with your story.");
@@ -108,10 +115,14 @@ function PostPage() {
   const state = useAppState();
   const statusFn = useServerFn(setPostStatus);
   const regenFn = useServerFn(regeneratePost);
+  const track = useTrack();
 
   const refresh = () => qc.invalidateQueries({ queryKey: ["app-state"] });
   const posted = useMutation({
-    mutationFn: (status: "posted" | "skipped" | "ready") => statusFn({ data: { id, status } }),
+    mutationFn: (status: "posted" | "skipped" | "ready") => {
+      if (status !== "ready") track(status === "posted" ? "mark_posted" : "mark_skipped");
+      return statusFn({ data: { id, status } });
+    },
     onSuccess: (_d, status) => {
       void refresh();
       toast.success(
@@ -124,7 +135,10 @@ function PostPage() {
     },
   });
   const regen = useMutation({
-    mutationFn: () => regenFn({ data: { id } }),
+    mutationFn: () => {
+      track("regenerate");
+      return regenFn({ data: { id } });
+    },
     onSuccess: () => void refresh(),
     onError: (e: Error) => toast.error(e.message),
   });

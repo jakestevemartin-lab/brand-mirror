@@ -38,8 +38,24 @@ const LIMITS: Record<UsageKind, { max: number; windowHours: number; message: str
   },
 };
 
-/** Most calls across all users in a day. Protects the voice budget if the link spreads fast. */
-const GLOBAL_DAILY_CALLS = 40;
+/** Beta budget: most calls across all users per day, and in total. */
+const GLOBAL_DAILY_CALLS = 20;
+const GLOBAL_TOTAL_CALLS = 110;
+
+export const BETA_FULL_MESSAGE =
+  "The free beta is full for now. Thank you for your interest. We'll let you know when more spots open.";
+
+/** True once the beta has used all its calls. */
+export async function betaIsFull() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { count } = await supabaseAdmin
+    .from("usage_events")
+    .select("id", { count: "exact", head: true })
+    .eq("kind", "call_start");
+  return (count ?? 0) >= GLOBAL_TOTAL_CALLS;
+}
+
+export const CALL_CAPS = { daily: GLOBAL_DAILY_CALLS, total: GLOBAL_TOTAL_CALLS };
 
 /** Checks the per-user limit and the daily cap across everyone, without spending anything. */
 export async function checkCallCapacity(userId: string) {
@@ -51,6 +67,7 @@ export async function checkCallCapacity(userId: string) {
     .eq("user_id", userId)
     .eq("kind", "call_start");
   if ((mine ?? 0) >= limit.max) throw new UserFacingError(limit.message);
+  if (await betaIsFull()) throw new UserFacingError(BETA_FULL_MESSAGE);
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const { count: everyone } = await supabaseAdmin
     .from("usage_events")

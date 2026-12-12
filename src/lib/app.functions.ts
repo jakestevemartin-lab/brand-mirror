@@ -170,6 +170,15 @@ export const saveAccounts = createServerFn({ method: "POST" })
           is_role_model: true,
         });
 
+      // New people can't start once the beta is full; people mid-flow can still refresh.
+      const { betaIsFull, BETA_FULL_MESSAGE } = await import("@/lib/backend/limits.server");
+      const { data: started } = await supabase
+        .from("brand")
+        .select("call_conversation_id")
+        .maybeSingle();
+      if (!started?.call_conversation_id && (await betaIsFull()))
+        throw new UserFacingError(BETA_FULL_MESSAGE);
+
       await spendAllowance(userId, "scrape");
 
       await supabase.from("social_accounts").delete().eq("user_id", userId);

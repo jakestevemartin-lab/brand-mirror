@@ -16,7 +16,8 @@ import {
 } from "@/lib/auth-validation";
 
 export const Route = createFileRoute("/sign-in")({
-  validateSearch: (s: Record<string, unknown>): { next?: string } => typeof s["next"] === "string" ? { next: oauthReturnPath(s["next"]) } : {},
+  validateSearch: (s: Record<string, unknown>): { next?: string } =>
+    typeof s["next"] === "string" ? { next: oauthReturnPath(s["next"]) } : {},
   head: () => ({
     meta: [
       { title: "Sign in | Brand Mirror" },
@@ -68,7 +69,10 @@ function SignInPage() {
     setSubmitting(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: normalized,
-      options: { shouldCreateUser: true, emailRedirectTo: new URL(destination, window.location.origin).href },
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: new URL(destination, window.location.origin).href,
+      },
     });
     setSubmitting(false);
 
@@ -115,7 +119,10 @@ function SignInPage() {
     setSubmitting(true);
     const { error } = await supabase.auth.signInWithOtp({
       email: normalizeEmail(email),
-      options: { shouldCreateUser: true, emailRedirectTo: new URL(destination, window.location.origin).href },
+      options: {
+        shouldCreateUser: true,
+        emailRedirectTo: new URL(destination, window.location.origin).href,
+      },
     });
     setSubmitting(false);
 
@@ -145,6 +152,10 @@ function SignInPage() {
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                 Your story, your plan and everything Charvi learns stays in your account. We&apos;ll
                 email you a 6-digit code.
+              </p>
+              <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
+                This is a free beta. We look at how people use Brand Mirror to make it better. You
+                can delete your data anytime.
               </p>
 
               <form onSubmit={handleSendCode} noValidate className="mt-7 space-y-5">

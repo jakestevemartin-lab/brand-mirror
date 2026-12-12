@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTrack } from "@/lib/use-track";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -26,12 +27,16 @@ function WeekPage() {
   const qc = useQueryClient();
   const state = useAppState();
   const fn = useServerFn(generateWeek);
+  const track = useTrack();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
   const s = state.data;
 
   const make = useMutation({
-    mutationFn: () => fn(),
+    mutationFn: () => {
+      track("new_week");
+      return fn();
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["app-state"] }),
     onError: (e: Error) => setError(e.message),
   });

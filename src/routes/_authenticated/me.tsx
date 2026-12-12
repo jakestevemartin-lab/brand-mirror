@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTrack } from "@/lib/use-track";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -140,10 +141,14 @@ function MePage() {
 function BrandTab({ lines }: { lines: BrandLines | null }) {
   const qc = useQueryClient();
   const fn = useServerFn(updateBrandLine);
+  const track = useTrack();
   const [editing, setEditing] = useState<keyof BrandLines | null>(null);
   const [value, setValue] = useState("");
   const save = useMutation({
-    mutationFn: (key: keyof BrandLines) => fn({ data: { key, value } }),
+    mutationFn: (key: keyof BrandLines) => {
+      track("edit_line", { key: String(key) });
+      return fn({ data: { key, value } });
+    },
     onSuccess: () => {
       setEditing(null);
       void qc.invalidateQueries({ queryKey: ["app-state"] });
@@ -250,21 +255,31 @@ function MemoryTab({
   const delStoryFn = useServerFn(deleteStory);
   const delMemoryFn = useServerFn(deleteMemory);
   const addFn = useServerFn(addStory);
+  const track = useTrack();
   const [kind, setKind] = useState<Story["kind"]>("story");
   const [text, setText] = useState("");
 
   const delStory = useMutation({
-    mutationFn: (id: string) => delStoryFn({ data: { id } }),
+    mutationFn: (id: string) => {
+      track("remove_memory", { what: "story" });
+      return delStoryFn({ data: { id } });
+    },
     onSuccess: () => void refresh(),
     onError: (e: Error) => toast.error(e.message),
   });
   const delMemory = useMutation({
-    mutationFn: (id: string) => delMemoryFn({ data: { id } }),
+    mutationFn: (id: string) => {
+      track("remove_memory", { what: "activity" });
+      return delMemoryFn({ data: { id } });
+    },
     onSuccess: () => void refresh(),
     onError: (e: Error) => toast.error(e.message),
   });
   const add = useMutation({
-    mutationFn: () => addFn({ data: { kind, text } }),
+    mutationFn: () => {
+      track("add_story", { kind });
+      return addFn({ data: { kind, text } });
+    },
     onSuccess: () => {
       setText("");
       void refresh();

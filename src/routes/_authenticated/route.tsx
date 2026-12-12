@@ -1,7 +1,10 @@
-import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
+import { Outlet, createFileRoute, redirect, useRouterState } from "@tanstack/react-router";
+import { useEffect } from "react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { FeedbackButton } from "@/components/brand/shell";
+import { useTrack } from "@/lib/use-track";
+import { ADMIN_PATH } from "@/lib/admin";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -16,10 +19,18 @@ export const Route = createFileRoute("/_authenticated")({
 });
 
 function AuthenticatedLayout() {
+  const path = useRouterState({ select: (s) => s.location.pathname });
+  const track = useTrack();
+  const isAdmin = path.startsWith(ADMIN_PATH);
+  useEffect(() => {
+    if (isAdmin) return;
+    // Post ids are not needed for analytics; group them as one page.
+    track("page_view", { page: path.startsWith("/post/") ? "/post" : path });
+  }, [path, isAdmin, track]);
   return (
     <>
       <Outlet />
-      <FeedbackButton />
+      {!isAdmin && <FeedbackButton />}
     </>
   );
 }

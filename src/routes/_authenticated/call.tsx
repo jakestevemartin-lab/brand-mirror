@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTrack } from "@/lib/use-track";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -39,6 +40,7 @@ function CallPage() {
   const mark = useServerFn(markCallConnected);
   const finish = useServerFn(finishCall);
   const poll = useServerFn(pollScrapes);
+  const track = useTrack();
 
   const goFinish = useCallback(async () => {
     setPhase("finishing");
@@ -64,6 +66,7 @@ function CallPage() {
     onConnect: ({ conversationId }) => {
       connectedAt.current = Date.now();
       setPhase("live");
+      track("call_connected");
       void mark({ data: { conversationId } });
     },
     onDisconnect: () => {
@@ -71,6 +74,7 @@ function CallPage() {
       const talked = connectedAt.current ? Date.now() - connectedAt.current : 0;
       connectedAt.current = null;
       if (!wasConnected) {
+        track("call_failed");
         setNote(
           "Charvi couldn't pick up just now. This didn't use one of your tries. Please try again in a few minutes.",
         );
@@ -83,6 +87,7 @@ function CallPage() {
         return;
       }
       if (talked < 45000) {
+        track("call_short");
         setNote(
           "That was a short one. Charvi needs a few minutes with you to get it right. Start again when you're ready.",
         );
@@ -123,6 +128,7 @@ function CallPage() {
   }, [phase, poll, conversation]);
 
   async function begin() {
+    track("call_click");
     setNote(null);
     userEnded.current = false;
     try {

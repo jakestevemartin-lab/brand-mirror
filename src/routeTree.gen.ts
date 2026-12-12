@@ -16,6 +16,7 @@ import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as Char91DotwellKnownChar93OauthProtectedResourceRouteImport } from './routes/[.well-known]/oauth-protected-resource'
 import { Route as AuthenticatedCallRouteImport } from './routes/_authenticated/call'
 import { Route as AuthenticatedGapRouteImport } from './routes/_authenticated/gap'
+import { Route as AuthenticatedHq7750f07cb2RouteImport } from './routes/_authenticated/hq-7750f07cb2'
 import { Route as AuthenticatedMeRouteImport } from './routes/_authenticated/me'
 import { Route as AuthenticatedProfilesRouteImport } from './routes/_authenticated/profiles'
 import { Route as AuthenticatedWeekRouteImport } from './routes/_authenticated/week'
@@ -57,6 +58,12 @@ const AuthenticatedGapRoute = AuthenticatedGapRouteImport.update({
   path: '/gap',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedHq7750f07cb2Route =
+  AuthenticatedHq7750f07cb2RouteImport.update({
+    id: '/hq-7750f07cb2',
+    path: '/hq-7750f07cb2',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedMeRoute = AuthenticatedMeRouteImport.update({
   id: '/me',
   path: '/me',
@@ -90,6 +97,7 @@ export interface FileRoutesByFullPath {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/call': typeof AuthenticatedCallRoute
   '/gap': typeof AuthenticatedGapRoute
+  '/hq-7750f07cb2': typeof AuthenticatedHq7750f07cb2Route
   '/me': typeof AuthenticatedMeRoute
   '/profiles': typeof AuthenticatedProfilesRoute
   '/week': typeof AuthenticatedWeekRoute
@@ -103,6 +111,7 @@ export interface FileRoutesByTo {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/call': typeof AuthenticatedCallRoute
   '/gap': typeof AuthenticatedGapRoute
+  '/hq-7750f07cb2': typeof AuthenticatedHq7750f07cb2Route
   '/me': typeof AuthenticatedMeRoute
   '/profiles': typeof AuthenticatedProfilesRoute
   '/week': typeof AuthenticatedWeekRoute
@@ -118,6 +127,7 @@ export interface FileRoutesById {
   '/.well-known/oauth-protected-resource': typeof Char91DotwellKnownChar93OauthProtectedResourceRoute
   '/_authenticated/call': typeof AuthenticatedCallRoute
   '/_authenticated/gap': typeof AuthenticatedGapRoute
+  '/_authenticated/hq-7750f07cb2': typeof AuthenticatedHq7750f07cb2Route
   '/_authenticated/me': typeof AuthenticatedMeRoute
   '/_authenticated/profiles': typeof AuthenticatedProfilesRoute
   '/_authenticated/week': typeof AuthenticatedWeekRoute
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/call'
     | '/gap'
+    | '/hq-7750f07cb2'
     | '/me'
     | '/profiles'
     | '/week'
@@ -146,6 +157,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/call'
     | '/gap'
+    | '/hq-7750f07cb2'
     | '/me'
     | '/profiles'
     | '/week'
@@ -160,6 +172,7 @@ export interface FileRouteTypes {
     | '/.well-known/oauth-protected-resource'
     | '/_authenticated/call'
     | '/_authenticated/gap'
+    | '/_authenticated/hq-7750f07cb2'
     | '/_authenticated/me'
     | '/_authenticated/profiles'
     | '/_authenticated/week'
@@ -227,6 +240,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedGapRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/hq-7750f07cb2': {
+      id: '/_authenticated/hq-7750f07cb2'
+      path: '/hq-7750f07cb2'
+      fullPath: '/hq-7750f07cb2'
+      preLoaderRoute: typeof AuthenticatedHq7750f07cb2RouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/me': {
       id: '/_authenticated/me'
       path: '/me'
@@ -268,6 +288,7 @@ declare module '@tanstack/react-router' {
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedCallRoute: typeof AuthenticatedCallRoute
   AuthenticatedGapRoute: typeof AuthenticatedGapRoute
+  AuthenticatedHq7750f07cb2Route: typeof AuthenticatedHq7750f07cb2Route
   AuthenticatedMeRoute: typeof AuthenticatedMeRoute
   AuthenticatedProfilesRoute: typeof AuthenticatedProfilesRoute
   AuthenticatedWeekRoute: typeof AuthenticatedWeekRoute
@@ -277,6 +298,7 @@ interface AuthenticatedRouteRouteChildren {
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedCallRoute: AuthenticatedCallRoute,
   AuthenticatedGapRoute: AuthenticatedGapRoute,
+  AuthenticatedHq7750f07cb2Route: AuthenticatedHq7750f07cb2Route,
   AuthenticatedMeRoute: AuthenticatedMeRoute,
   AuthenticatedProfilesRoute: AuthenticatedProfilesRoute,
   AuthenticatedWeekRoute: AuthenticatedWeekRoute,
