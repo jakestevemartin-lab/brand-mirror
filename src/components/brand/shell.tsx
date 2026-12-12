@@ -12,9 +12,9 @@ export const CHARVI = "/charvi.webp";
 /** The Brand Mirror logo: the offset glass mark plus the serif wordmark. */
 export function BrandLogo({ size = 30 }: { size?: number }) {
   return (
-    <span className="inline-flex items-center gap-2.5">
+    <span className="inline-flex items-center gap-3">
       <img src="/logo-mark.svg" alt="" width={size} height={size} className="block" />
-      <span className="serif text-[26px] leading-none tracking-[-0.01em] text-foreground">
+      <span className="font-sans text-[21px] font-normal leading-none text-foreground">
         Brand Mirror
       </span>
     </span>
