@@ -67,8 +67,16 @@ function CallPage() {
       void mark({ data: { conversationId } });
     },
     onDisconnect: () => {
+      const wasConnected = connectedAt.current !== null;
       const talked = connectedAt.current ? Date.now() - connectedAt.current : 0;
       connectedAt.current = null;
+      if (!wasConnected) {
+        setNote(
+          "Charvi couldn't pick up just now. This didn't use one of your tries. Please try again in a few minutes.",
+        );
+        setPhase("idle");
+        return;
+      }
       if (talked < 45000 && !userEnded.current) {
         setNote("The call dropped before we got going. You can start again.");
         setPhase("idle");
@@ -84,8 +92,8 @@ function CallPage() {
       }
       void goFinish();
     },
-    onError: (message) => {
-      setNote(typeof message === "string" ? message : "Something went wrong with the call.");
+    onError: () => {
+      setNote("Something went wrong with the call. Please try again in a few minutes.");
     },
   });
 

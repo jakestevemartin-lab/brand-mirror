@@ -293,14 +293,15 @@ export const startCall = createServerFn({ method: "POST" })
     safe(async () => {
       const { supabase, userId } = context;
       const { UserFacingError } = await import("@/lib/backend/ai.server");
-      const { spendAllowance } = await import("@/lib/backend/limits.server");
+      const { spendAllowance, checkCallCapacity } = await import("@/lib/backend/limits.server");
       const { getSignedUrl } = await import("@/lib/backend/elevenlabs.server");
 
       const { data: brand } = await supabase.from("brand").select("*").maybeSingle();
       if (brand?.call_completed_at)
         throw new UserFacingError("You've already talked to Charvi. Your brand gap is ready.");
 
-      await spendAllowance(userId, "call_start");
+      await checkCallCapacity(userId);
+      await spendAllowance(userId, "call_attempt");
       const signedUrl = await getSignedUrl();
 
       const { data: accounts } = await supabase.from("social_accounts").select("*");
@@ -347,6 +348,15 @@ export const markCallConnected = createServerFn({ method: "POST" })
   .inputValidator(z.object({ conversationId: z.string().min(4).max(120) }))
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
+    const { recordUsage } = await import("@/lib/backend/limits.server");
+    const { data: brand } = await supabase
+      .from("brand")
+      .select("call_conversation_id, call_completed_at")
+      .maybeSingle();
+    if (brand?.call_completed_at) return { ok: true };
+    // A try only counts once Charvi actually picks up.
+    if (brand?.call_conversation_id !== data.conversationId)
+      await recordUsage(userId, "call_start");
     await supabase
       .from("brand")
       .upsert(
@@ -717,7 +727,7 @@ Write a 5-post plan for Monday to Friday that puts the 3 moves from the brand ga
 
 HOW TO CHOOSE. First think of 10 candidate posts. Each needs a topic (from their pillars), an angle (one of the plays) and proof (from the story bank or their data). Score each 1 to 5 on: fit with their stance and goal, evidence available, niche signal (similar posts work in their lane), freshness (not a repeat of recent posts), and taste (matches their voice and what they never post). Pick the best 5 with these rules: at least 2 formats, all 3 pillars covered, at least 1 post states the core stance outright, at most 1 'your take' response to a peer post (credit them by name), nothing similar to a post they skipped.
 Stage mix for this founder: ${stage.mix}.
-If a post lacks proof, use a play that does not need it (reframe, so_what, translate, steelman, zoom) or set story_question.
+If a post lacks proof, use a play that does not need it (reframe, so_what, translate, steelman, zoom). Set story_question on at most 2 posts, the ones that gain the most from a real story; leave it empty on the rest.
 
 Reply with JSON only: an array of the 5 chosen objects shaped like ${postShape}`,
       });
