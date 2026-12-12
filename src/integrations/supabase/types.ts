@@ -18,17 +18,18 @@ export type Database = {
         Row: {
           key: string
           updated_at: string | null
-          value: Json
+          value: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string | null
-          value: Json
+          value: NonNullable<Json>
         }
         Update: {
           key?: string
           updated_at?: string | null
-          value?: Json
+          value?: NonNullable<Json>
         }
         Relationships: []
       }
@@ -37,15 +38,16 @@ export type Database = {
           call_completed_at: string | null
           call_conversation_id: string | null
           call_started_at: string | null
-          fields: Json
+          fields: NonNullable<Json>
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           call_completed_at?: string | null
           call_conversation_id?: string | null
           call_started_at?: string | null
-          fields?: Json
+          fields?: NonNullable<Json>
           updated_at?: string | null
           user_id: string
         }
@@ -53,7 +55,7 @@ export type Database = {
           call_completed_at?: string | null
           call_conversation_id?: string | null
           call_started_at?: string | null
-          fields?: Json
+          fields?: NonNullable<Json>
           updated_at?: string | null
           user_id?: string
         }
@@ -75,6 +77,7 @@ export type Database = {
           page: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -102,21 +105,22 @@ export type Database = {
       gap_reports: {
         Row: {
           created_at: string | null
-          data: Json
+          data: NonNullable<Json>
           id: string
           user_id: string
           verdict: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
-          data: Json
+          data: NonNullable<Json>
           id?: string
           user_id: string
           verdict: string
         }
         Update: {
           created_at?: string | null
-          data?: Json
+          data?: NonNullable<Json>
           id?: string
           user_id?: string
           verdict?: string
@@ -139,6 +143,7 @@ export type Database = {
           text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -187,6 +192,7 @@ export type Database = {
           week_id: string
           why: string | null
         }
+        ComputedFields: never
         Insert: {
           caption?: string | null
           created_at?: string | null
@@ -257,6 +263,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           email?: string | null
@@ -284,6 +291,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           apify_run_id?: string | null
           created_at?: string | null
@@ -327,6 +335,7 @@ export type Database = {
           platform: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           handle: string
@@ -362,6 +371,7 @@ export type Database = {
           text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -396,6 +406,7 @@ export type Database = {
           units: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
@@ -427,6 +438,7 @@ export type Database = {
           user_id: string
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           id?: string
