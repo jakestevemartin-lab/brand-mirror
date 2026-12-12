@@ -157,6 +157,80 @@ function RefreshGap() {
   );
 }
 
+const PLATFORM_NAMES: Record<string, string> = {
+  instagram: "Instagram",
+  linkedin: "LinkedIn",
+  youtube: "YouTube",
+};
+
+/** The founder chooses: one combined gap, or the exact gap on each platform. */
+function PlatformGaps({ data }: { data: GapData }) {
+  const list = data.platforms ?? [];
+  const [view, setView] = useState<"combined" | "platform">(
+    list.length > 1 ? "platform" : "combined",
+  );
+  return (
+    <div className="mt-6 flex w-full max-w-[1000px] flex-col items-center gap-5">
+      <div className="glass flex gap-1 rounded-full p-[5px]">
+        {(
+          [
+            ["combined", "Combined gap"],
+            ["platform", "Gap by platform"],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => setView(key)}
+            className={`cursor-pointer rounded-full px-4 py-2 text-[14px] font-medium ${view === key ? "bg-white/90 shadow-[0_1px_3px_rgba(0,0,0,0.08)]" : "text-[#6E6E73]"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {view === "combined" ? (
+        <div className="glass w-full rounded-[28px] p-7 text-left">
+          <span className="label-caps">Across everything you post</span>
+          <p className="mt-2 text-[17px] leading-relaxed">
+            Today you come across as <strong>{data.todayLabel}</strong>. You want to be seen as{" "}
+            <strong>{data.wantLabel}</strong>. {data.todayText}
+          </p>
+        </div>
+      ) : (
+        <div className={`grid w-full gap-4 ${list.length > 1 ? "md:grid-cols-2" : ""}`}>
+          {list.map((p) => (
+            <div
+              key={p.platform}
+              className="glass flex flex-col gap-3 rounded-[28px] p-7 text-left"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[19px] font-semibold">
+                  {PLATFORM_NAMES[p.platform] ?? p.platform}
+                </span>
+                <span className="rounded-full bg-black/[0.06] px-3 py-1 text-[13px] capitalize">
+                  {p.state}
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="label-caps">Today</span>
+                <span className="text-[15px] leading-snug">{p.today}</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="label-caps">The gap here</span>
+                <span className="text-[15px] leading-snug">{p.gap}</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="label-caps">First move</span>
+                <span className="text-[15px] leading-snug text-[#3A3A3C]">{p.first_move}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function GapView({ data, name, isNew }: { data: GapData; name: string; isNew: boolean }) {
   const l = Math.min(data.todayPos, data.wantPos);
   const r = Math.max(data.todayPos, data.wantPos);
@@ -235,6 +309,7 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
             </p>
           </div>
         </div>
+        {data.platforms && data.platforms.length > 0 && <PlatformGaps data={data} />}
         <a
           href="#why"
           className="mt-1.5 text-[15px] font-medium text-[#6E6E73] hover:text-foreground"
@@ -418,6 +493,19 @@ export function GapView({ data, name, isNew }: { data: GapData; name: string; is
                   <span className="label-caps">What you can borrow</span>
                   <span className="text-[15px] leading-snug text-[#3A3A3C]">{r.borrow}</span>
                 </div>
+                {r.takes && r.takes.length > 0 && (
+                  <div className="flex flex-col gap-3 border-t border-black/[0.07] pt-4">
+                    <span className="label-caps">Your take on their posts</span>
+                    {r.takes.map((t, i) => (
+                      <div key={i} className="flex flex-col gap-1">
+                        <span className="text-[14px] text-[#6E6E73]">
+                          They said: {t.their_post}
+                        </span>
+                        <span className="text-[15px] leading-snug">You say: {t.your_take}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

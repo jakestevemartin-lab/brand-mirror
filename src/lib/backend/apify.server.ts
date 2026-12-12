@@ -2,11 +2,14 @@
 // Apify runs, server only. Runs are started async and polled, so no request waits minutes.
 import { UserFacingError } from "./ai.server";
 
-export type ScrapePlatform = "instagram" | "linkedin" | "youtube" | "instagram_peers";
+export type ScrapePlatform =
+  "instagram" | "linkedin" | "youtube" | "instagram_peers" | "instagram_lane" | "linkedin_lane";
 
 const ACTORS: Record<ScrapePlatform, string> = {
   instagram: "apify~instagram-profile-scraper",
   instagram_peers: "apify~instagram-profile-scraper",
+  instagram_lane: "apify~instagram-profile-scraper",
+  linkedin_lane: "harvestapi~linkedin-profile-posts",
   linkedin: "harvestapi~linkedin-profile-posts",
   youtube: "streamers~youtube-scraper",
 };
@@ -43,9 +46,12 @@ function inputFor(platform: ScrapePlatform, targets: string[]) {
   switch (platform) {
     case "instagram":
     case "instagram_peers":
+    case "instagram_lane":
       return { usernames: targets, resultsLimit: 12 };
     case "linkedin":
       return { targetUrls: targets, maxPosts: 15 };
+    case "linkedin_lane":
+      return { targetUrls: targets, maxPosts: 6 };
     case "youtube":
       return {
         startUrls: targets.map((url) => ({ url: url.endsWith("/videos") ? url : `${url}/videos` })),
@@ -84,7 +90,7 @@ export async function checkRun(
   if (["READY", "RUNNING"].includes(data.status)) return { status: "running" };
   if (data.status !== "SUCCEEDED") return { status: "failed" };
   const itemsRes = await fetch(
-    `https://api.apify.com/v2/datasets/${data.defaultDatasetId}/items?token=${encodeURIComponent(token())}&clean=true&limit=40`,
+    `https://api.apify.com/v2/datasets/${data.defaultDatasetId}/items?token=${encodeURIComponent(token())}&clean=true&limit=60`,
   );
   const items = itemsRes.ok ? ((await itemsRes.json()) as unknown[]) : [];
   return { status: "done", items };
@@ -112,9 +118,13 @@ export function cleanForDb<T>(value: T): T {
 export function trimItems(platform: ScrapePlatform, items: unknown[]) {
   const s = (v: unknown, n = 400) => (typeof v === "string" ? safeText(v, n) : undefined);
   const num = (v: unknown) => (typeof v === "number" ? v : undefined);
-  return items.slice(0, 20).map((raw) => {
+  return items.slice(0, platform.endsWith("_lane") ? 60 : 20).map((raw) => {
     const it = raw as any;
-    if (platform === "instagram" || platform === "instagram_peers") {
+    if (
+      platform === "instagram" ||
+      platform === "instagram_peers" ||
+      platform === "instagram_lane"
+    ) {
       return {
         username: it.username,
         fullName: it.fullName,
@@ -143,7 +153,7 @@ export function trimItems(platform: ScrapePlatform, items: unknown[]) {
           : [],
       };
     }
-    if (platform === "linkedin") {
+    if (platform === "linkedin" || platform === "linkedin_lane") {
       return {
         text: s(it.content ?? it.text, 400),
         type: it.type ?? (it.postImages?.length ? "image" : it.postVideo ? "video" : "text"),
@@ -151,6 +161,8 @@ export function trimItems(platform: ScrapePlatform, items: unknown[]) {
         comments: num(it.engagement?.comments ?? it.numComments),
         date: it.postedAt?.date ?? it.postedAt ?? it.postedDate,
         author: it.author?.name,
+        authorUrl: typeof it.author?.linkedinUrl === "string" ? it.author.linkedinUrl : undefined,
+        url: typeof it.linkedinUrl === "string" ? it.linkedinUrl : undefined,
         headline: s(it.author?.info ?? it.author?.headline, 160),
       };
     }

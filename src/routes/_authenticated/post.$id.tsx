@@ -239,6 +239,16 @@ function PostPage() {
           <section className="flex flex-col gap-2">
             <h2 className="font-sans text-sm font-semibold text-[#6E6E73]">Why this post</h2>
             <p className="text-[19px] leading-relaxed">{p.why}</p>
+            {(p.details as PostDetails | null)?.source && (
+              <a
+                href={(p.details as PostDetails).source!.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="self-start rounded-full border border-white/90 bg-white/70 px-3.5 py-[7px] text-[13px] font-medium"
+              >
+                Based on: {(p.details as PostDetails).source!.label} ↗
+              </a>
+            )}
           </section>
         )}
 

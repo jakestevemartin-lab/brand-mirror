@@ -105,12 +105,12 @@ export function stageFor(weeksBefore: number, postedCount: number) {
   if (weeksBefore === 0)
     return {
       key: "week1",
-      mix: "about 60% posts proven for their lane (standard), about 20% built on a story from their story bank, and at most 1 'your take' response to a peer post if a good one exists (otherwise a stance post)",
+      mix: "mostly posts on current conversations and proven ideas in their lane, at least 1 'your take' on a post by someone they look up to or a peer (credit them), at most 1 post using a story from their story bank",
     };
   if (weeksBefore < 4 || postedCount < 8)
     return {
       key: "early",
-      mix: "about 40% standard posts, about 40% story posts from their story bank, the rest a 'your take' or stance post. Lean into what they posted, avoid what they skipped",
+      mix: "mostly posts on current conversations and their field's debates, 1 or 2 'your take' posts on peers or people they look up to, at most 1 story post. Lean into what they posted, avoid what they skipped",
     };
   return {
     key: "steady",
@@ -294,3 +294,14 @@ Think hub and spokes, not separate plans per platform. Each week has 1 or 2 core
 - With only one platform, still build from 1 or 2 core ideas: give one idea 2 or 3 different angles and formats across the week (a story, a lesson, a how-to) so the message repeats without feeling repeated.
 - Reuse winners: if an earlier post was posted, its idea can return with a fresh angle.
 In "details", set "idea" to a 2 to 5 word name for the core idea (same name on every version of it) and, on a version adapted from an earlier post in the week, set "adapted_from" to that post's day, for example "Mon".`;
+
+export const SOURCE_RULES = `WHERE POST IDEAS COME FROM
+The call is for knowing the founder: their voice, stance, audience, goals, comfort and what they will never post. It is NOT a content source. Do not turn what they said on the call into posts, and do not quote the call back to them.
+Build posts from the world of their field instead:
+- Current conversations in their space (listed below with sources): give their point of view on what is happening now.
+- Posts from people they look up to and people in their lane: agree and extend, disagree, or reframe, always crediting the person by name.
+- The common mistakes, myths and debates in their field, seen through their stance.
+- Frameworks and lessons from their expertise, explained for their audience.
+- Themes that already worked in their own past posts, told again with a fresh angle.
+At most 1 post a week may use a story from their story bank, and only as proof inside a bigger idea, never as the whole post.
+Never invent facts, numbers or quotes. Any outside fact must come from the sources given. When a post is built on an outside source, put it in "details.source" as {"label": "short name of the source", "url": "the link"}.`;

@@ -11,6 +11,8 @@ export async function askClaude(opts: {
   system: string;
   prompt: string;
   maxTokens?: number;
+  /** Let Claude search the web, up to this many searches. */
+  webSearches?: number;
 }): Promise<string> {
   const key = process.env["ANTHROPIC_API_KEY"];
   if (!key)
@@ -30,6 +32,13 @@ export async function askClaude(opts: {
       max_tokens: opts.maxTokens ?? 4000,
       system: opts.system,
       messages: [{ role: "user", content: opts.prompt }],
+      ...(opts.webSearches
+        ? {
+            tools: [
+              { type: "web_search_20250305", name: "web_search", max_uses: opts.webSearches },
+            ],
+          }
+        : {}),
     }),
   });
 

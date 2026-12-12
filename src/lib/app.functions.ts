@@ -222,6 +222,63 @@ export const saveAccounts = createServerFn({ method: "POST" })
   );
 
 /** Checks running profile reads, stores finished ones with a short summary. */
+/** After the call, find people in the same branding space (topic and audience, not size) and
+ * read their real profiles. Only accounts that actually exist and post make it to the gap. */
+async function startLaneSearch(supabase: any, userId: string, lines: any) {
+  const { askClaude, parseJson, MODEL_SMART } = await import("@/lib/backend/ai.server");
+  const { startRun, cleanInstagram, cleanUrl } = await import("@/lib/backend/apify.server");
+  const { data: accounts } = await supabase
+    .from("social_accounts")
+    .select("platform, handle, is_role_model");
+  const own = new Set(
+    (accounts ?? []).filter((a: any) => !a.is_role_model).map((a: any) => a.platform),
+  );
+  const roleModels = (accounts ?? []).filter((a: any) => a.is_role_model).map((a: any) => a.handle);
+  const text = await askClaude({
+    model: MODEL_SMART,
+    maxTokens: 1500,
+    system: "You know who the active content creators are in every professional niche.",
+    prompt: `A founder's brand, from their call: ${JSON.stringify(lines).slice(0, 3000)}
+They look up to: ${JSON.stringify(roleModels)}
+
+List real, currently active creators who post in the SAME branding space: the same topics and the same audience, at any size (from a few thousand followers to well known). Prefer people who post often and well. Do not list the people they look up to. Only list accounts you are confident exist.
+Reply with JSON only: {"instagram": ["username", ...up to 8], "linkedin": ["https://www.linkedin.com/in/slug", ...up to 8]}`,
+  });
+  const out = parseJson<{ instagram?: string[]; linkedin?: string[] }>(text);
+  const runs: Array<[import("@/lib/backend/apify.server").ScrapePlatform, string[]]> = [];
+  if (own.has("instagram") && Array.isArray(out.instagram))
+    runs.push([
+      "instagram_lane",
+      [...new Set(out.instagram.map(cleanInstagram).filter(Boolean))].slice(0, 8),
+    ]);
+  if (own.has("linkedin") && Array.isArray(out.linkedin))
+    runs.push([
+      "linkedin_lane",
+      [
+        ...new Set(
+          out.linkedin
+            .map((u) => cleanUrl(String(u), "linkedin"))
+            .filter((u) => /linkedin\.com\/in\//.test(u)),
+        ),
+      ].slice(0, 8),
+    ]);
+  for (const [platform, targets] of runs) {
+    if (!targets.length) continue;
+    try {
+      const runId = await startRun(platform, targets);
+      await supabase.from("scrapes").insert({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        platform,
+        status: "running",
+        apify_run_id: runId,
+      });
+    } catch {
+      /* lane search is optional */
+    }
+  }
+}
+
 /** Collects finished profile reads. Used while the founder waits and again right before the gap,
  * so a slow or missed poll can never leave a platform out of the analysis. */
 async function processScrapes(supabase: any, userId: string) {
@@ -244,12 +301,13 @@ async function processScrapes(supabase: any, userId: string) {
           .eq("id", s.id);
         continue;
       }
-      const platform = s.platform as "instagram" | "linkedin" | "youtube" | "instagram_peers";
+      const platform = s.platform as import("@/lib/backend/apify.server").ScrapePlatform;
+      const isOwn = platform === "instagram" || platform === "linkedin" || platform === "youtube";
       let raw = cleanForDb(trimItems(platform, result.items ?? []));
       if (platform === "instagram") raw = await saveThumbnails(supabase, userId, s.id, raw);
 
       let summary: any = {};
-      if (platform !== "instagram_peers" && raw.length > 0) {
+      if (isOwn && raw.length > 0) {
         try {
           const text = await askClaude({
             model: MODEL_FAST,
@@ -457,6 +515,7 @@ Stories: only things the founder really said on the call: real moments, opinions
         kind: "call",
         text: "You talked to Charvi. Everything you said is now the base of your plan.",
       });
+      await startLaneSearch(supabase, userId, rest).catch(() => undefined);
       return { ready: true };
     }),
   );
@@ -471,6 +530,26 @@ const POSITIONS: Record<string, [number, number]> = {
 };
 
 const SAFE_POST_URL = /^https:\/\/(www\.)?(instagram\.com|youtube\.com|youtu\.be|linkedin\.com)\//;
+
+/** LinkedIn lane posts, grouped per person, with a stable key to point at. */
+function groupLinkedIn(items: any[]) {
+  const by = new Map<string, any>();
+  for (const it of items) {
+    const url = String(it.authorUrl ?? "");
+    if (!/^https:\/\/(www\.)?linkedin\.com\//.test(url)) continue;
+    const key = url.replace(/\/$/, "").split("/").pop() ?? url;
+    const p = by.get(key) ?? {
+      key,
+      url,
+      name: it.author ?? key,
+      headline: it.headline ?? "",
+      posts: [],
+    };
+    p.posts.push({ text: it.text, likes: it.likes, comments: it.comments });
+    by.set(key, p);
+  }
+  return [...by.values()].filter((p) => p.posts.length > 0);
+}
 
 /** Gives each post a short id like ig3 or yt1 so the model can point at a real post. */
 function withRefs(platform: string, raw: any): any[] {
@@ -558,11 +637,17 @@ export const generateGap = createServerFn({ method: "POST" })
         .from("scrapes")
         .select("platform, status")
         .in("status", ["running", "pending", "failed"])
-        .neq("platform", "instagram_peers");
-      const own = (scrapes ?? []).filter((s) => s.platform !== "instagram_peers");
+        .in("platform", ["instagram", "linkedin", "youtube"]);
+      const OWN = ["instagram", "linkedin", "youtube"];
+      const own = (scrapes ?? []).filter((s) => OWN.includes(s.platform));
       const peersRaw = (scrapes ?? [])
-        .filter((s) => s.platform === "instagram_peers")
+        .filter((s) => s.platform === "instagram_peers" || s.platform === "instagram_lane")
         .flatMap((s) => (s.raw as any[]) ?? []);
+      const liLane = groupLinkedIn(
+        (scrapes ?? [])
+          .filter((s) => s.platform === "linkedin_lane")
+          .flatMap((s) => (s.raw as any[]) ?? []),
+      );
       const { data: accounts } = await supabase
         .from("social_accounts")
         .select("platform, handle, is_role_model");
@@ -589,8 +674,11 @@ Profile lines: ${JSON.stringify(fields.lines ?? {})}
 THEIR PUBLIC CONTENT (${postCount} posts found${followers ? `, ${followers} Instagram followers` : ""}). Each post has a "ref" you can point to:
 ${JSON.stringify(own.map((s) => ({ platform: s.platform, summary: s.summary, posts: withRefs(s.platform, s.raw) }))).slice(0, 16000)}
 
-CANDIDATE PEERS (real accounts we read; you may ONLY pick from these, never invent anyone):
-${JSON.stringify(peersRaw.map((p) => ({ username: p.username, name: p.fullName, bio: p.bio, followers: p.followers, posts: p.posts }))).slice(0, 9000)}
+CANDIDATE PEERS ON INSTAGRAM (real accounts we read; you may ONLY pick from these, never invent anyone):
+${JSON.stringify(peersRaw.map((p) => ({ username: p.username, name: p.fullName, bio: p.bio, followers: p.followers, posts: (p.posts ?? []).slice(0, 4) }))).slice(0, 8000)}
+
+CANDIDATE PEERS ON LINKEDIN (real people we read; pick only from these, use their "key" as the handle):
+${JSON.stringify(liLane.map((p) => ({ key: p.key, name: p.name, headline: p.headline, posts: p.posts.slice(0, 3) }))).slice(0, 6000)}
 
 Their own accounts: ${JSON.stringify(accounts ?? [])}
 Platforms we could not read this time (say so plainly, never pretend they are empty): ${JSON.stringify((unread ?? []).map((u: any) => u.platform))}
@@ -607,11 +695,11 @@ ${STANCE_RULES}
 
 ${AUDIT_LENSES}
 
-TASK. Compare how they want to be seen (from the call) with how their public posts make them look today. Be honest.
+TASK. Compare how they want to be seen (from the call) with how their public posts make them look today. Be honest. Give the overall gap AND, in "platforms", one entry for every platform they gave, with the exact gap on that platform.
 Look at EVERY platform they gave, not only one. Founders are often strong on one platform and new on another (for example an active LinkedIn and an empty Instagram). Then the gap is both: what the active platform says about them, and the platform where they are missing. Say which platform is established and which is new, and make the moves cover both: build on what works where they are strong, and start where they are absent, reusing their proven ideas there. Only use verdict "new" when they have under 3 posts across all platforms together. If there is no real gap, say so: verdict "none". If they have almost no posts (under 3), verdict "new". Otherwise "wide" or "some".
 
-Pick up to 3 peers from the candidates who are in the same lane: same audience and topics, actively posting, and a realistic size to learn from. For small accounts (under 2,000 followers) anyone up to about 50K followers counts; otherwise roughly 0.3x to 5x their followers. Never pick the role models they named as peers. If none fit, return an empty list.
-Separately, for each role model they named (handles marked is_role_model in their accounts) that appears in the candidates, fill "roleModels": what that person does that works, and one specific thing this founder can borrow at their own size. Be honest about scale (copy the pattern, not the volume).
+Pick up to 3 peers from the Instagram and LinkedIn candidates who are in the same BRANDING SPACE: same topics, same audience, a similar point of view or positioning. Size does not matter. Prefer people posting actively. Never pick the role models they named as peers. Say which platform each peer is on. If none fit, return an empty list.
+Separately, for each role model they named (handles marked is_role_model in their accounts) that appears in the candidates, fill "roleModels": what that person does that works, and one specific thing this founder can borrow at their own size. Be honest about scale (copy the pattern, not the volume). Also give 2 "takes": one of their recent posts (from the candidates' posts) and the point of view this founder could post in response, in the founder's own stance. Responding to someone you admire, with credit, is a strong move.
 
 Reply with JSON only, in this exact shape:
 {
@@ -626,20 +714,25 @@ Reply with JSON only, in this exact shape:
   "todayText": "one sentence on what their posts say today",
   "wantQuote": "how they described what they want to be known for, close to their own words",
   "tiles": [{"ref": "the ref of a real post, e.g. ig3", "label": "post type, 2 or 3 words", "text": "short description of that post"}],
-  "peers": [{"handle": "username from candidates", "name": "", "size": "e.g. Same audience, 12K followers", "does": "one sentence: what they post and what works for them", "diff": "one sentence: how this founder is different, so it reads as their own spot"}],
-  "roleModels": [{"handle": "role model username from candidates", "name": "", "size": "e.g. 10M followers", "does": "one sentence: what they do that works", "borrow": "one sentence: the one thing to borrow at this founder's size"}],
+  "peers": [{"platform": "instagram | linkedin", "handle": "username, or the LinkedIn key", "name": "", "size": "e.g. Same audience, 12K followers", "does": "one sentence: what they post and what works for them", "diff": "one sentence: how this founder is different, so it reads as their own spot"}],
+  "roleModels": [{"handle": "role model username from candidates", "name": "", "size": "e.g. 10M followers", "does": "one sentence: what they do that works", "borrow": "one sentence: the one thing to borrow at this founder's size", "takes": [{"their_post": "what their post said, one line", "your_take": "the founder's point of view in response, one or two lines"}]}],
+  "platforms": [{"platform": "instagram | linkedin | youtube", "state": "established | new | not read", "today": "one sentence: how they come across on this platform today", "gap": "one sentence: exactly what is missing on this platform", "first_move": "one sentence: the first thing to do here"}],
   "movesTitle": "HOW TO CLOSE IT, or HOW TO STAY THERE when verdict is none, or YOUR FIRST 3 MOVES when verdict is new",
   "moves": [{"title": "the move, under 9 words", "why": "why, tied to their own data", "how": "the exact format and approach", "example": "a ready opening line for a post", "when": "Monday | Tuesday | Wednesday | Thursday | Friday"}],
   "audit": [{"key": "positioning | messaging | voice | audience | differentiation | format", "score": 1, "evidence": "one sentence citing a real post or number"}]
 }
 Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in that order. If they have under 3 posts, score what you can from the call and say so in the evidence. Use the computed numbers in "why" where they help.`;
 
-      const text = await askClaude({
-        model: MODEL_SMART,
-        maxTokens: 3500,
-        system: `You are Charvi, a sharp and honest personal brand strategist for founders. ${HOUSE_STYLE}`,
-        prompt,
-      });
+      // The web search for this week's conversations runs alongside, and is saved for the week.
+      const [text, conversations] = await Promise.all([
+        askClaude({
+          model: MODEL_SMART,
+          maxTokens: 4500,
+          system: `You are Charvi, a sharp and honest personal brand strategist for founders. ${HOUSE_STYLE}`,
+          prompt,
+        }),
+        findConversations(fields.lines),
+      ]);
       const out = parseJson<GapData & { verdict: string }>(text);
       const verdict = (
         ["wide", "some", "none", "new"].includes(out.verdict) ? out.verdict : "some"
@@ -670,19 +763,39 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
           };
         }),
         peers: (out.peers ?? [])
-          .filter((p) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
-          .slice(0, 3)
-          .map((p) => {
-            const handle = String(p.handle).replace(/^@/, "");
-            return {
-              ...p,
-              handle,
-              name: p.name || peerLookup.get(handle.toLowerCase())?.fullName || handle,
-              links: [{ label: "Instagram", url: `https://www.instagram.com/${handle}/` }],
-            };
-          }),
+          .map((p: any) => {
+            const handle = String(p.handle ?? "").replace(/^@/, "");
+            const li = liLane.find((x) => x.key === handle);
+            if (li)
+              return {
+                ...p,
+                handle,
+                name: p.name || li.name,
+                links: [{ label: "LinkedIn", url: li.url }],
+              };
+            if (peerLookup.has(handle.toLowerCase()))
+              return {
+                ...p,
+                handle,
+                name: p.name || peerLookup.get(handle.toLowerCase())?.fullName || handle,
+                links: [{ label: "Instagram", url: `https://www.instagram.com/${handle}/` }],
+              };
+            return null;
+          })
+          .filter(Boolean)
+          .slice(0, 3) as any,
+        platforms: (Array.isArray((out as any).platforms) ? (out as any).platforms : [])
+          .filter((x: any) => ["instagram", "linkedin", "youtube"].includes(x?.platform))
+          .map((x: any) => ({
+            platform: String(x.platform),
+            state: String(x.state ?? ""),
+            today: String(x.today ?? ""),
+            gap: String(x.gap ?? ""),
+            first_move: String(x.first_move ?? ""),
+          })),
         moves: (out.moves ?? []).slice(0, 3),
         audit: buildAudit((out as any).audit),
+        conversations,
         roleModels: (Array.isArray((out as any).roleModels) ? (out as any).roleModels : [])
           .filter((p: any) => peerLookup.has(String(p.handle).toLowerCase().replace(/^@/, "")))
           .slice(0, 2)
@@ -694,6 +807,10 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
               size: String(p.size ?? ""),
               does: String(p.does ?? ""),
               borrow: String(p.borrow ?? ""),
+              takes: (Array.isArray(p.takes) ? p.takes : []).slice(0, 2).map((t: any) => ({
+                their_post: String(t?.their_post ?? ""),
+                your_take: String(t?.your_take ?? ""),
+              })),
               url: `https://www.instagram.com/${handle}/`,
             };
           }),
@@ -718,7 +835,7 @@ Exactly 3 moves, on different days. Up to 3 tiles. The audit has all 6 lenses in
 
 /* ---------------- The week ---------------- */
 
-const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "exactly one of the allowed format names for that platform", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise", "details": {"idea": "", "adapted_from": "", "slides": [{"title": "", "body": ""}], "shots": [""], "on_screen_text": [""], "cover": "", "photo_idea": ""}}
+const postShape = `{"day": "Mon", "pillar": "which of their pillars", "play": "agree_extend | disagree | reframe | so_what | proof | steelman | zoom | translate | stance", "why": "one line to the founder on why this post, this week, tied to their gap, data or a peer post", "story_question": "if the post would be much stronger with a real story or number they have not given, one short question Charvi asks them, else empty string", "platform": "instagram | linkedin | youtube", "format": "exactly one of the allowed format names for that platform", "title": "the hook, under 14 words", "topic": "what it is about, one line", "point_of_view": "their stance, one or two sentences, in first person", "caption": "the full ready-to-post caption, with line breaks as \\n", "image_prompt": "for image or carousel posts: a detailed prompt to paste into ChatGPT or Gemini, with aspect ratio; empty string otherwise", "reel_script": "for reels, shorts or videos: a short script in plain text with speaker labels; empty string otherwise", "details": {"idea": "", "adapted_from": "", "source": {"label": "", "url": ""}, "slides": [{"title": "", "body": ""}], "shots": [""], "on_screen_text": [""], "cover": "", "photo_idea": ""}}
 In "details", fill only the keys that format needs and leave the rest out.`;
 
 /** Keeps only the format details we show, trimmed to sane sizes. */
@@ -747,6 +864,8 @@ function cleanDetails(raw: any) {
   if (str(raw.cover, 200)) out.cover = str(raw.cover, 200);
   if (str(raw.photo_idea, 300)) out.photo_idea = str(raw.photo_idea, 300);
   if (str(raw.idea, 60)) out.idea = str(raw.idea, 60);
+  if (raw.source && /^https:\/\//.test(str(raw.source.url, 500)))
+    out.source = { label: str(raw.source.label, 80) || "Source", url: str(raw.source.url, 500) };
   if (/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)$/.test(str(raw.adapted_from, 3)))
     out.adapted_from = str(raw.adapted_from, 3);
   return Object.keys(out).length ? out : null;
@@ -780,7 +899,29 @@ async function onCamera(supabase: any) {
   return isOnCamera(data?.fields);
 }
 
-async function weekContext(supabase: any) {
+/** Current conversations in the founder's space, found on the web, with sources. */
+async function findConversations(lines: any) {
+  const { askClaude, parseJson, MODEL_SMART } = await import("@/lib/backend/ai.server");
+  try {
+    const text = await askClaude({
+      model: MODEL_SMART,
+      maxTokens: 2500,
+      webSearches: 4,
+      system: "You find what people in a professional niche are talking about right now.",
+      prompt: `Founder's space: ${JSON.stringify({ lane: lines?.lane, topics: lines?.topics, audience: lines?.audience, sells: lines?.sells, stance: lines?.stance }).slice(0, 1500)}
+Search the web for 6 conversations happening in this space in the last 30 days that this founder could have a point of view on: news, launches, new data, viral posts, debates. Only use what you actually found.
+Reply with JSON only: [{"topic": "", "what_happened": "one or two lines", "why_it_matters": "one line, for their audience", "source": "publication or site name", "url": "link", "date": "YYYY-MM-DD if known"}]`,
+    });
+    const list = parseJson<any[]>(text);
+    return (Array.isArray(list) ? list : [])
+      .filter((x) => x && typeof x.url === "string" && /^https:\/\//.test(x.url))
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+async function weekContext(supabase: any, conversations: any[] = []) {
   const {
     PLATFORM_RULES,
     STANCE_RULES,
@@ -789,6 +930,7 @@ async function weekContext(supabase: any) {
     nicheTopPosts,
     formatRules,
     postLog,
+    SOURCE_RULES,
   } = await import("@/lib/backend/playbook.server");
   const [
     { data: brand },
@@ -821,24 +963,54 @@ async function weekContext(supabase: any) {
       .limit(30),
   ]);
   const peersRaw = (scrapes ?? [])
-    .filter((s: any) => s.platform === "instagram_peers")
+    .filter((s: any) => s.platform === "instagram_peers" || s.platform === "instagram_lane")
     .flatMap((s: any) => (s.raw as any[]) ?? []);
+  const { data: rms } = await supabase
+    .from("social_accounts")
+    .select("handle")
+    .eq("is_role_model", true);
+  const rmSet = new Set((rms ?? []).map((r: any) => String(r.handle).toLowerCase()));
+  const roleModelPosts = peersRaw
+    .filter((p: any) => rmSet.has(String(p.username).toLowerCase()))
+    .map((p: any) => ({
+      by: p.fullName || p.username,
+      handle: p.username,
+      posts: (p.posts ?? []).slice(0, 5).map((x: any) => ({ caption: x.caption, likes: x.likes })),
+    }));
+  const linkedinLane = (scrapes ?? [])
+    .filter((s: any) => s.platform === "linkedin_lane")
+    .flatMap((s: any) => (s.raw as any[]) ?? [])
+    .sort(
+      (a: any, b: any) => (b.likes ?? 0) + (b.comments ?? 0) - ((a.likes ?? 0) + (a.comments ?? 0)),
+    )
+    .slice(0, 8)
+    .map((x: any) => ({
+      by: x.author,
+      text: x.text,
+      likes: x.likes,
+      comments: x.comments,
+      url: x.url,
+    }));
   const platforms = [...new Set((accounts ?? []).map((a: any) => a.platform))];
   const camera = isOnCamera(brand?.fields);
   const ownLog = postLog(
     (scrapes ?? [])
-      .filter((s: any) => s.platform !== "instagram_peers")
+      .filter((s: any) => ["instagram", "linkedin", "youtube"].includes(s.platform))
       .map((s: any) => ({ platform: s.platform, raw: s.raw })),
   );
-  return `Profile lines: ${JSON.stringify(brand?.fields?.lines ?? {})}
-From the call: ${JSON.stringify(brand?.fields?.call ?? {}).slice(0, 5000)}
+  return `WHO THE FOUNDER IS (from the call; use this to understand them, not as post material)
+Profile lines: ${JSON.stringify(brand?.fields?.lines ?? {})}
+What they said: ${JSON.stringify(brand?.fields?.call ?? {}).slice(0, 4000)}
 Brand gap (${gap?.verdict}): ${JSON.stringify(gap?.data ?? {}).slice(0, 5000)}
-How their content reads today: ${JSON.stringify((scrapes ?? []).filter((s: any) => s.platform !== "instagram_peers").map((s: any) => ({ platform: s.platform, ...s.summary })))}
-Their story bank (their own words; the only stories, numbers and wins you may use): ${JSON.stringify(stories ?? [])}
+How their content reads today: ${JSON.stringify((scrapes ?? []).filter((s: any) => ["instagram", "linkedin", "youtube"].includes(s.platform)).map((s: any) => ({ platform: s.platform, ...s.summary })))}
+Their story bank (their own real stories, numbers and wins; use sparingly as proof, never invent others): ${JSON.stringify(stories ?? [])}
 Recent posts Charvi wrote and what they did with them (posted, skipped, ready): ${JSON.stringify(recent ?? [])}
 What Charvi has learned since (newest first, respect it): ${JSON.stringify(memory ?? [])}
 Their own numbers by platform and format (engagement computed in code, trust these): ${JSON.stringify(ownLog.byPlatform)}
-Niche standard, the best recent posts from people in their lane, ranked by engagement per follower: ${JSON.stringify(nicheTopPosts(peersRaw))}
+Niche standard, the best recent Instagram posts from people in their lane, ranked by engagement per follower: ${JSON.stringify(nicheTopPosts(peersRaw))}
+Top recent LinkedIn posts from people in their lane: ${JSON.stringify(linkedinLane).slice(0, 4000)}
+Recent posts from people they look up to (respond to these with the founder's own point of view, crediting them by name): ${JSON.stringify(roleModelPosts).slice(0, 4000)}
+Current conversations in their space, found on the web this week: ${JSON.stringify(conversations).slice(0, 4000)}
 Platforms they use: ${platforms.join(", ") || "instagram"}. Only write for these platforms. Pick the main one from their goal and audience (LinkedIn usually for B2B buyers, Instagram usually for D2C and B2C), unless they said otherwise on the call.
 On camera: ${camera ? "yes, they are comfortable being on camera" : "no or unknown, so no formats that show their face"}.
 
@@ -850,7 +1022,9 @@ ${STANCE_RULES}
 
 ${RESPONSE_PLAYS}
 
-${CRAFT_RULES}`;
+${CRAFT_RULES}
+
+${SOURCE_RULES}`;
 }
 
 export const generateWeek = createServerFn({ method: "POST" })
@@ -888,13 +1062,26 @@ export const generateWeek = createServerFn({ method: "POST" })
       const { data: brandRow } = await supabase.from("brand").select("fields").maybeSingle();
       const fieldsAny = (brandRow?.fields ?? {}) as any;
       const count = postsPerWeek(fieldsAny?.call?.weekly_capacity ?? fieldsAny?.lines?.capacity);
+      const { data: lastGap } = await supabase
+        .from("gap_reports")
+        .select("data, created_at")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const saved = (lastGap?.data as any)?.conversations;
+      const fresh =
+        lastGap && Date.now() - Date.parse(lastGap.created_at as string) < 3 * 24 * 3600 * 1000;
+      const conversations =
+        fresh && Array.isArray(saved) && saved.length
+          ? saved
+          : await findConversations(fieldsAny?.lines);
       const days = daysFor(count);
 
       const text = await askClaude({
         model: MODEL_SMART,
         maxTokens: 12000,
         system: `You are Charvi, a personal brand strategist who writes posts founders can copy and publish. ${HOUSE_STYLE}`,
-        prompt: `${await weekContext(supabase)}
+        prompt: `${await weekContext(supabase, conversations)}
 
 Write a ${count}-post plan for this week, one post on each of these days: ${days.join(", ")}. ${count} is what they said they can manage, so do not add more. Put the 3 moves from the brand gap into practice, on or near the days the moves name.
 

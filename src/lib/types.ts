@@ -46,7 +46,16 @@ export type GapData = {
     size: string;
     does: string;
     borrow: string;
+    takes?: Array<{ their_post: string; your_take: string }>;
     url: string;
+  }>;
+  conversations?: Array<Record<string, string>>;
+  platforms?: Array<{
+    platform: string;
+    state: string;
+    today: string;
+    gap: string;
+    first_move: string;
   }>;
 };
 
@@ -77,6 +86,7 @@ export type PostDetails = {
   photo_idea?: string;
   idea?: string;
   adapted_from?: string;
+  source?: { label: string; url: string };
 };
 
 export type Story = {
