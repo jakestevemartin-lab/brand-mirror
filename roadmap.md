@@ -1,5 +1,9 @@
 # Database foundation
 
+## Requested security fixes
+- [x] Revoke direct profile-trigger execution; verify isolated new-user profile creation and all 84 live database checks. Live Auth Admin account testing was blocked by HTTP 403.
+- [x] Patch cross-spawn and verify the app build, all seven tests, and a clear dependency scan.
+
 ## Agent integrations
 - [ ] Configure protected read-only MCP tools and consent with email-code return handling.
 - [ ] Add browser-local brand tools and verify access boundaries.

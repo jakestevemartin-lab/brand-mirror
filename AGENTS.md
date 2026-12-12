@@ -36,6 +36,6 @@ use the editor.
 - Canonicalize sign-in return paths once with `oauthReturnPath` and preserve them through email-code signup and sign-in, so consent resumes without open redirects.
 
 - Protect signed-in routes under `src/routes/_authenticated/` with `ssr: false` redirecting to `/sign-in`, because browser sessions live in local storage and server-side checks loop on reload.
-- Provision `public.profiles` rows via the `auth.users` insert trigger with per-user RLS policies so each new user gets an isolated profile row automatically.
+- Provision `public.profiles` rows via the `auth.users` insert trigger with per-user RLS; revoke direct execution of `handle_new_user()` from PUBLIC, anon, and authenticated so signup provisioning cannot be called directly by app users.
 - Reference `public.profiles(id) ON DELETE CASCADE` for application ownership, so account deletion cascades through profiles without application foreign keys into the managed auth schema.
 - Keep database contract checks in `src/test/database-schema.sql` and execute them against the database; every returned `passed` value must be true.

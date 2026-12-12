@@ -130,6 +130,23 @@ WITH owned(table_name, commands) AS (
     AND NOT has_table_privilege('anon', 'public.profiles', 'REFERENCES')
     AND NOT has_table_privilege('anon', 'public.profiles', 'TRIGGER')
   UNION ALL
+  SELECT 'profiles: signup function has no public execute grant',
+    NOT EXISTS (SELECT 1 FROM pg_proc p,
+      LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+      WHERE p.oid = 'public.handle_new_user()'::regprocedure
+        AND a.grantee = 0 AND a.privilege_type = 'EXECUTE')
+  UNION ALL
+  SELECT 'profiles: signup function not executable by app roles',
+    NOT has_function_privilege('anon', 'public.handle_new_user()', 'EXECUTE')
+    AND NOT has_function_privilege('authenticated', 'public.handle_new_user()', 'EXECUTE')
+  UNION ALL
+  SELECT 'profiles: enabled after-insert signup trigger retains definer execution',
+    EXISTS (SELECT 1 FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
+      WHERE t.tgrelid = 'auth.users'::regclass
+        AND t.tgfoid = 'public.handle_new_user()'::regprocedure
+        AND NOT t.tgisinternal AND t.tgenabled = 'O' AND t.tgtype = 5
+        AND p.prosecdef AND has_function_privilege(p.proowner, p.oid, 'EXECUTE'))
+  UNION ALL
   SELECT 'public tables: RLS enabled and no anonymous CRUD',
     NOT EXISTS (
       SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
